@@ -1,5 +1,6 @@
 using System.CommandLine;
 using AuthBridge.Common;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
 namespace AuthBridge.Host;
@@ -7,12 +8,14 @@ namespace AuthBridge.Host;
 /// <summary>Exercises the real tray UI without a listener, SSH, user settings, or an updater process.</summary>
 internal sealed class TrayDemo : ITrayUpdates
 {
-    public static Command CreateCommand()
+    internal const string Name = "AuthBridge Demo";
+
+    public static Task<int> Main(string[] args)
     {
         var theme = new Option<ElementTheme>("--theme") { Description = "Preview Default (Windows), Dark, or Light." };
-        var command = new Command("demo", "Show the Windows tray UI using sample connections and simulated updates.") { theme };
+        var command = new RootCommand("Preview the Windows tray with sample connections and simulated updates.") { theme };
         command.SetAction((result, _) => RunAsync(result.GetValue(theme)));
-        return command;
+        return Program.RunAsync(() => Cli.InvokeAsync(command, args));
     }
 
     private static async Task<int> RunAsync(ElementTheme theme)
@@ -24,7 +27,13 @@ internal sealed class TrayDemo : ITrayUpdates
             new("build-agent", TunnelStatus.Disconnected, "Network unavailable; waiting to reconnect.", now.AddMinutes(-3)),
         ], "demo-workstation");
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var tray = TrayIcon.Start(() => new TraySession(28561, () => sample, new TrayDemo(), demo: true, theme), done.SetResult);
+        using var tray = TrayIcon.Start(() =>
+        {
+            var session = new TraySession(28561, () => sample, new TrayDemo(), theme, Name);
+            if (!DispatcherQueue.GetForCurrentThread().TryEnqueue(() => session.ShowStatus().Preview(session.Control)))
+                throw new InvalidOperationException("Could not open the tray preview.");
+            return session;
+        }, done.SetResult);
         await done.Task;
         return 0;
     }
@@ -42,4 +51,19 @@ internal sealed class TrayDemo : ITrayUpdates
 
     public void Refresh() { }
     public bool TryRequestIdleRestart(int updaterPid, Func<bool> postClose) => false;
+}
+
+public sealed partial class StatusDialog
+{
+    internal void Preview(TrayControlWindow control)
+    {
+        Title = TrayDemo.Name;
+        AppWindow.IsShownInSwitchers = true;
+        Footer.Text = "Demo data only. Right-click the AuthBridge Demo icon in the notification area to open this menu.";
+        Closed += (_, _) => control.PostClose();
+        if (MenuButton.IsLoaded)
+            ShowMenu();
+        else
+            MenuButton.Loaded += (_, _) => DispatcherQueue.TryEnqueue(ShowMenu);
+    }
 }

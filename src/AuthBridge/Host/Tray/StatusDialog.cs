@@ -14,20 +14,12 @@ public sealed partial class StatusDialog : Window
     private readonly int _port;
     private readonly Func<MenuFlyout> _menu;
 
-    internal StatusDialog(int port, ElementTheme theme, bool demo, Func<MenuFlyout> menu)
+    internal StatusDialog(int port, ElementTheme theme, Func<MenuFlyout> menu)
     {
         InitializeComponent();
         (_port, _menu) = (port, menu);
         Connections.ItemsSource = _rows;
-        TrayDialog.Configure(this, Root, theme, 790, 490, showInSwitchers: demo);
-        if (demo)
-        {
-            Title = "AuthBridge Demo";
-            Footer.Text = "Demo data only. Right-click the AuthBridge Demo icon in the notification area to open this menu.";
-            MenuButton.Loaded += (_, _) => DispatcherQueue.TryEnqueue(ShowMenu);
-        }
-        else
-            Footer.Text = "Status refreshes every two seconds.";
+        TrayDialog.Configure(this, Root, theme, 790, 490);
     }
 
     internal void Update(PingResult status)

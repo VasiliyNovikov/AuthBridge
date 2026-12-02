@@ -174,7 +174,8 @@ One executable, `authbridge`; `Program.cs` runs the Windows or the Linux command
 - Windows children inherit every inheritable handle. `HostCommands.LaunchHelper` clears the inherit flag on the standard
   handles before it starts the helper; otherwise `authbridge start` never finishes when its output is redirected.
 - `release.cs` derives `authbridgew.exe` from `authbridge.exe` by setting the PE subsystem to GUI, so the helper
-  started at logon has no console window.
+  started at logon has no console window. Keep `ProjectPriFileName` set to `resources.pri`: a PRI named for
+  the console executable cannot be found when the windowless helper opens its XAML windows.
 - Only the Windows target references WinUI and publishes untrimmed. The tray handles Explorer's `TaskbarCreated`.
   The separate hidden control window keeps the `AuthBridgeTray` caption and stop/idle-update messages so a new
   command can find and stop an older helper. Look up the caption and verify the PID, not the window class.

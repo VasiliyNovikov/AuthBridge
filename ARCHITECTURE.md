@@ -120,15 +120,16 @@ sign-in secrets. URL logging strips the query and fragment; only selected, bound
   on opening. While visible, it shows the snapshot used for the tray icon on each two-second tick; it makes no
   network requests. A separate [control window](src/AuthBridge/Host/Tray/TrayControlWindow.cs) anchors the flyout,
   re-registers the icon when Explorer restarts, and receives PID-addressed stop and idle-update requests even
-  without Explorer or with another window open. `authbridge demo` uses the same UI with a distinct window caption,
-  fake snapshots and in-memory update actions. It does not open a control port or touch user settings.
+  without Explorer or with another window open. The fake-data [developer preview](eng/TrayDemo.cs) is a separate
+  build entry point, not part of the shipped CLI.
 - **Linux:** The client is installed at `~/.local/bin/authbridge`. It locates `~/.authbridge` using the account's
   home directory rather than a caller's `$HOME`. This directory holds tunnel sockets, the client install lock,
   and `client.log`. Relay sessions, pending replies, and one-use browser links live in memory, not in either
   machine's configuration.
 - **Distribution:** [release.cs](release.cs) produces self-contained x64 and Arm64 packages. The Linux client is
   trimmed and does not reference Windows UI libraries. The unpackaged Windows executable bundles WinUI and its
-  resources without trimming; these extract on first use, but package files are located beside the executable. Each Windows
+  resources without trimming; the XAML index is named `resources.pri` so both `authbridge.exe` and `authbridgew.exe`
+  can find it. Resources extract on first use, but package files are located beside the executable. Each Windows
   package carries console and windowless copies of the same executable and both Linux clients. `install-remote` performs
   first installation. Each ready tunnel checks an existing client and upgrades it only if older; the check is
   cancelled and awaited when that connection ends. [RemoteClient](src/AuthBridge/Host/RemoteClient.cs) verifies

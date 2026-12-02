@@ -17,15 +17,17 @@ CI runs two additional kinds of tests:
 - **Mutation tests (Linux x64):** Stryker changes selected source files and reruns tests tagged `Mutation` to
   check whether they catch those changes.
 - **Package smoke tests (x64 and Arm64):** Linux runs the published client with `--version`. Windows checks the
-  executable version, installs and reinstalls the helper, verifies logon and PATH registration, and checks status
-  and graceful shutdown.
+  executable version and command list, installs and reinstalls the helper, and verifies logon and PATH registration.
+  It invokes **About** and **Status** through the installed `authbridgew.exe` tray menu and checks their XAML
+  content before verifying graceful shutdown.
 
 On Linux x64, CI also uses native test coverage for the CRAP complexity gate. The separate Roslyn report runs
 on Windows so it measures the WinUI host as well as the client sources. A duplicated code check covers all
 C#, tests included, so repeated test setup fails CI as well.
 See [AGENTS.md](AGENTS.md#build-and-test) for commands and thresholds.
 
-**Interactive Windows preview:** Run `dotnet run --project src\AuthBridge -- demo --theme Dark`. Status opens
+**Interactive Windows preview (source checkout only):** Run `dotnet run --project src\AuthBridge -c TrayPreview -- --theme Dark`.
+Only this non-publishable configuration compiles the preview entry point and fake data. Status opens
 with sample connections and its tray menu expanded. Right-click **AuthBridge Demo** in the notification area
 (possibly under hidden icons) to open the same menu there. Try **About**, **Auto-update**, or a simulated update.
 Close the demo to remove its icon. Omit `--theme` to follow Windows, including live theme changes.

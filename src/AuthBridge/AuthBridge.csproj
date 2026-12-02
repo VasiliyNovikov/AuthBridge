@@ -19,12 +19,26 @@
 
   <PropertyGroup Condition="'$(TargetFramework)' == '$(WindowsTargetFramework)'">
     <UseWinUI>true</UseWinUI>
+    <!-- Both authbridge.exe and its windowless copy must find the same XAML resource index. -->
+    <ProjectPriFileName>resources.pri</ProjectPriFileName>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
     <!-- WinUI requires full extraction of an unpackaged single-file app, including its PRI and XAML. -->
     <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);NETSDK1244</MSBuildWarningsAsMessages>
     <ApplicationManifest>Host\Tray\app.manifest</ApplicationManifest>
   </PropertyGroup>
+
+  <Choose>
+    <When Condition="'$(UseWinUI)' == 'true' And '$(Configuration)' == 'TrayPreview'">
+      <PropertyGroup>
+        <StartupObject>AuthBridge.Host.TrayDemo</StartupObject>
+        <IsPublishable>false</IsPublishable>
+      </PropertyGroup>
+      <ItemGroup>
+        <Compile Include="..\..\eng\TrayDemo.cs" />
+      </ItemGroup>
+    </When>
+  </Choose>
 
   <ItemGroup Condition="'$(TargetFramework)' == '$(WindowsTargetFramework)'">
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" />

@@ -13,7 +13,7 @@ namespace AuthBridge.Host;
 /// A one-pixel client area gives the WinUI menu a XamlRoot at the notification icon.</summary>
 internal sealed partial class TrayControlWindow : IDisposable
 {
-    private const string WindowCaption = "AuthBridgeTray";
+    internal const string HelperName = "AuthBridge";
     private const int CloseMessage = 0x0010, AutomaticUpdateReady = 0x8002;
     internal const uint IconMessage = 0x8003;
     private const uint AbortIfHung = 0x0002;
@@ -21,16 +21,16 @@ internal sealed partial class TrayControlWindow : IDisposable
     private readonly Window _window = new();
     private readonly Grid _anchor = new();
     private readonly SubclassProc _callback;
-    private readonly ITrayUpdates _updates;
+    private readonly Func<int, Func<bool>, bool> _tryIdleRestart;
     private nint _handle;
     private MenuFlyout? _menu;
 
-    public TrayControlWindow(ITrayUpdates updates, bool demo, ElementTheme theme)
+    public TrayControlWindow(Func<int, Func<bool>, bool> tryIdleRestart, ElementTheme theme, string name)
     {
-        _updates = updates;
+        _tryIdleRestart = tryIdleRestart;
         _anchor.RequestedTheme = theme;
         _window.Content = _anchor;
-        _window.Title = demo ? "AuthBridgeDemoTray" : WindowCaption;
+        _window.Title = name + "Tray";
         _window.AppWindow.IsShownInSwitchers = false;
         var presenter = (OverlappedPresenter)_window.AppWindow.Presenter;
         presenter.SetBorderAndTitleBar(false, false);
@@ -101,7 +101,7 @@ internal sealed partial class TrayControlWindow : IDisposable
                 _window.DispatcherQueue.TryEnqueue(() => CloseRequested?.Invoke());
                 return 0;
             case AutomaticUpdateReady:
-                return _updates.TryRequestIdleRestart((int)wParam, PostClose) ? 1 : 0;
+                return _tryIdleRestart((int)wParam, PostClose) ? 1 : 0;
         }
         return ShellWindowProc(hwnd, message, wParam, lParam);
     }
@@ -139,7 +139,7 @@ internal sealed partial class TrayControlWindow : IDisposable
     private static bool Request(int processId, Func<nint, bool> send)
     {
         // Earlier helpers have the same caption and messages, but different window classes.
-        for (nint window = 0; (window = FindWindowExW(0, window, null, WindowCaption)) != 0;)
+        for (nint window = 0; (window = FindWindowExW(0, window, null, HelperName + "Tray")) != 0;)
         {
             if (GetWindowThreadProcessId(window, out var owner) != 0 && owner == processId)
                 return send(window);

@@ -13,11 +13,11 @@ internal static partial class TrayDialog
     public static string IconPath => Path.Combine(AppContext.BaseDirectory, "AuthBridge.ico");
     public static double Scale(nint window) => GetDpiForWindow(window) / 96d;
 
-    public static void Configure(Window window, FrameworkElement root, ElementTheme theme, int width, int height, bool showInSwitchers = false)
+    public static void Configure(Window window, FrameworkElement root, ElementTheme theme, int width, int height)
     {
         root.RequestedTheme = theme;
         var app = window.AppWindow;
-        app.IsShownInSwitchers = showInSwitchers;
+        app.IsShownInSwitchers = false;
         app.SetIcon(IconPath);
         app.TitleBar.PreferredTheme = theme switch
         {

@@ -143,7 +143,6 @@ to check a named tunnel on Windows or hand off a Linux sign-in to the user's bro
 | `authbridge remote NAME ARGS...` | Run the Linux client on that machine, for example `authbridge remote devbox --setup-gcm`. |
 | `authbridge update` | Install the latest release; each Linux machine gets the matching client when its tunnel connects. |
 | `authbridge start`, `stop`, `status` | Control the background helper; `serve` runs it in the foreground. |
-| `authbridge demo` | Preview the tray icon, menu, and windows with sample connections, without starting or changing the helper. Use `--theme Dark` or `--theme Light` to preview either theme. |
 
 | Linux | |
 | --- | --- |

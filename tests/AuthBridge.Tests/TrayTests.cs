@@ -142,7 +142,7 @@ public sealed class TrayTests
         var dev = new TunnelStatus("dev", "connected", "", since, "1.2.3", "/dev.sock");
         var build = new TunnelStatus("build", "disconnected", "network unavailable", since);
         var snapshot = new PingResult(Protocol.Version, 42, 2, [dev, build], "workstation");
-        var status = new StatusDialog(12345, ElementTheme.Dark, false, () => new MenuFlyout());
+        var status = new StatusDialog(12345, ElementTheme.Dark, () => new MenuFlyout());
         try
         {
             status.Update(snapshot);
@@ -182,8 +182,7 @@ public sealed class TrayTests
     [DataRow(ElementTheme.Light)]
     public Task NotificationAreaFlyoutUsesItsHostsTheme(ElementTheme theme) => OnUI(async () =>
     {
-        var updates = new TrayDemo();
-        using var control = new TrayControlWindow(updates, demo: true, theme);
+        using var control = new TrayControlWindow((_, _) => false, theme, "AuthBridgeTest");
         var flyout = new MenuFlyout();
         var item = new MenuFlyoutItem { Text = "Theme preview" };
         flyout.Items.Add(item);
@@ -192,7 +191,7 @@ public sealed class TrayTests
         control.ShowMenu(flyout, new Windows.Graphics.PointInt32(50, 50));
         await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.AreEqual(theme, item.ActualTheme);
-        Assert.IsFalse(TrayControlWindow.RequestExit(Environment.ProcessId)); // The demo is not a helper.
+        Assert.IsFalse(TrayControlWindow.RequestExit(Environment.ProcessId)); // Only the helper uses the control caption.
     });
 
     [TestMethod]

@@ -64,7 +64,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock x:Name="Footer" VerticalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}"
+            <TextBlock x:Name="Footer" Text="Status refreshes every two seconds." VerticalAlignment="Center" Style="{ThemeResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
             <Button Grid.Column="1" Content="Close" Click="CloseWindow" />
         </Grid>

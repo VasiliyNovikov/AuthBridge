@@ -15,7 +15,6 @@ internal static partial class HostCommands
     {
         Cli.Command("serve", "Run the helper in the foreground.", HelperHost.RunAsync),
         Cli.Command("start", "Start the background helper.", () => StartAsync(InstalledPackage.Running.Location)),
-        TrayDemo.CreateCommand(),
         Cli.Command("stop", "Stop the background helper.", StopAsync),
         Cli.Command("install", "Install for this user, start the helper now and at logon, and add it to PATH.", InstallAsync),
         TrayUpdate.CreateCommand(Paths.StateDir, UpdateAsync),

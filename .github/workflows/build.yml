@@ -112,6 +112,8 @@ jobs:
           - { os: windows-11-arm, package: authbridge-win-arm64.zip }
     runs-on: ${{ matrix.os }}
     steps:
+      - if: runner.os == 'Windows'
+        uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: packages
@@ -125,6 +127,7 @@ jobs:
           if ((Get-Item ./package/authbridge.exe).VersionInfo.ProductVersion -ne $version) {
             throw "Windows version resource does not match $version"
           }
+          if (./package/authbridge.exe --help | Select-String '^\s+demo(?:\s|$)') { throw 'The preview must not ship as a command' }
           ./package/authbridge.exe install
           Start-Sleep 5
           $folder = "$env:LOCALAPPDATA\Programs\AuthBridge"
@@ -135,6 +138,9 @@ jobs:
           $userPath = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
           if (@($userPath -eq $folder).Count -ne 1) { throw 'The installation must appear exactly once on the user PATH' }
           & $authbridge status
+          $helper = @(Get-Process -Name authbridgew | Where-Object Path -eq (Join-Path $folder 'authbridgew.exe'))
+          if ($helper.Count -ne 1) { throw 'Expected one installed windowless helper' }
+          & ./eng/Test-TrayWindows.ps1 -HelperId $helper[0].Id
           & $authbridge stop
           Get-Content ~/.authbridge/host.log
           # Logged only if the helper exited through its window, which 'authbridge stop' closes, rather than being killed.
