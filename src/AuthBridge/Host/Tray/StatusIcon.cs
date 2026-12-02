@@ -12,7 +12,7 @@ internal sealed partial class StatusIcon : IDisposable
     private Icon? _badged;
     private uint _color;
     private readonly string _name;
-    private string? _tip;
+    private (string Tip, uint Color)? _shown;
 
     public StatusIcon(nint window, string name)
     {
@@ -24,24 +24,27 @@ internal sealed partial class StatusIcon : IDisposable
 
     public void Show(TunnelStatus[] tunnels)
     {
-        var (tip, color) = TrayNotification.Describe(tunnels, _name);
-        if (tip == _tip && color == _color && _shell.Registered)
-            return;
-        if (color != _color)
-        {
-            _badged?.Dispose();
-            _badged = WithDot(color);
-            _color = color;
-        }
-        if (_shell.Show(_badged!.Handle, _name, tip))
-            _tip = tip;
+        var status = TrayNotification.Describe(tunnels, _name);
+        if (status != _shown)
+            Publish(status);
     }
 
     public void Restore()
     {
         _shell.Registered = false;
-        if (_badged is not null && _tip is { } tip && !_shell.Show(_badged.Handle, _name, tip))
-            _tip = null; // Retry on the next status tick.
+        if (_shown is { } status)
+            Publish(status);
+    }
+
+    private void Publish((string Tip, uint Color) status)
+    {
+        if (_badged is null || _color != status.Color)
+        {
+            _badged?.Dispose();
+            _badged = WithDot(status.Color);
+            _color = status.Color;
+        }
+        _shown = _shell.Show(_badged.Handle, _name, status.Tip) ? status : null;
     }
 
     public void Notify(string message) => _shell.Notify(_name, message);

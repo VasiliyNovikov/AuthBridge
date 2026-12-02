@@ -15,32 +15,27 @@ internal sealed unsafe partial class ShellIcon(nint window)
     {
         var data = Data(Message | Icon | Tip | ShowTip);
         data.Icon = icon;
-        if (!Registered)
-        {
-            // Explorer retains the first tooltip as the app name in taskbar settings.
-            Copy(name, data.Tip, 128);
-            Registered = Shell_NotifyIconW(Add, ref data);
-            if (!Registered)
-                return Failed();
-            data.Version = 4;
-            if (!Shell_NotifyIconW(SetVersion, ref data))
-            {
-                Remove();
-                return Failed();
-            }
-        }
+        if (!Registered && !Register(data, name))
+            return Failed();
         Copy(tooltip, data.Tip, 128);
         if (!Shell_NotifyIconW(Modify, ref data))
-        {
-            Remove();
             return Failed();
-        }
         _warned = false;
         return true;
     }
 
+    private bool Register(NotifyIconData data, string name)
+    {
+        // Explorer retains the first tooltip as the app name in taskbar settings.
+        Copy(name, data.Tip, 128);
+        Registered = Shell_NotifyIconW(Add, ref data);
+        data.Version = 4;
+        return Registered && Shell_NotifyIconW(SetVersion, ref data);
+    }
+
     private bool Failed()
     {
+        Remove();
         if (!_warned)
             Log.Warn("Explorer did not accept the notification icon; will retry");
         _warned = true;

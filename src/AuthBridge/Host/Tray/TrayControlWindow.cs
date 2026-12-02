@@ -36,11 +36,7 @@ internal sealed partial class TrayControlWindow : IDisposable
         presenter.SetBorderAndTitleBar(false, false);
         presenter.IsResizable = false;
         presenter.PreferredMinimumWidth = presenter.PreferredMinimumHeight = 0;
-        _window.Activated += (_, e) =>
-        {
-            if (e.WindowActivationState == WindowActivationState.Deactivated)
-                _menu?.Hide();
-        };
+        _window.Activated += OnActivationChanged;
         _handle = WindowNative.GetWindowHandle(_window);
         _callback = WndProc;
         if (_taskbarCreated == 0 || !SetWindowSubclass(_handle, _callback, 1, 0))
@@ -51,6 +47,12 @@ internal sealed partial class TrayControlWindow : IDisposable
     public event Action? CloseRequested;
     public event Action? ExplorerRestarted;
     public event Action<PointInt32>? MenuRequested;
+
+    private void OnActivationChanged(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState == WindowActivationState.Deactivated)
+            _menu?.Hide();
+    }
 
     public void ShowMenu(MenuFlyout menu, PointInt32 point)
     {
@@ -93,8 +95,6 @@ internal sealed partial class TrayControlWindow : IDisposable
 
     private nint WndProc(nint hwnd, uint message, nint wParam, nint lParam, nuint id, nuint data)
     {
-        if (message == _taskbarCreated)
-            ExplorerRestarted?.Invoke();
         switch (message)
         {
             case CloseMessage:
@@ -102,12 +102,21 @@ internal sealed partial class TrayControlWindow : IDisposable
                 return 0;
             case AutomaticUpdateReady:
                 return _updates.TryRequestIdleRestart((int)wParam, PostClose) ? 1 : 0;
-            case IconMessage:
-                // NOTIFYICON_VERSION_4: context menu, mouse selection, or keyboard selection.
-                if ((lParam & 0xFFFF) is 0x007B or 0x0400 or 0x0401)
-                    MenuRequested?.Invoke(new PointInt32((short)wParam, (short)(wParam >> 16)));
-                return 0;
         }
+        return ShellWindowProc(hwnd, message, wParam, lParam);
+    }
+
+    private nint ShellWindowProc(nint hwnd, uint message, nint wParam, nint lParam)
+    {
+        if (message == IconMessage)
+        {
+            // NOTIFYICON_VERSION_4: context menu, mouse selection, or keyboard selection.
+            if ((lParam & 0xFFFF) is 0x007B or 0x0400 or 0x0401)
+                MenuRequested?.Invoke(new PointInt32((short)wParam, (short)(wParam >> 16)));
+            return 0;
+        }
+        if (message == _taskbarCreated)
+            ExplorerRestarted?.Invoke();
         return DefSubclassProc(hwnd, message, wParam, lParam);
     }
 

@@ -36,21 +36,28 @@ public sealed partial class StatusDialog : Window
         var tunnels = status.Tunnels;
         var connections = tunnels.Length == 0 ? "No machines configured" : TrayNotification.Connections(tunnels);
         Summary.Text = $"{connections}  |  Active relay sessions: {status.Sessions}";
-        var color = TrayNotification.Color(tunnels);
+        UpdateBadge(TrayNotification.Color(tunnels));
+        for (var i = 0; i < tunnels.Length; i++)
+            UpdateRow(i, tunnels[i]);
+        while (_rows.Count > tunnels.Length)
+            _rows.RemoveAt(_rows.Count - 1);
+    }
+
+    private void UpdateRow(int index, TunnelStatus tunnel)
+    {
+        if (index == _rows.Count)
+            _rows.Add(new TunnelRow(tunnel));
+        else if (_rows[index].Name == tunnel.Name)
+            _rows[index].Update(tunnel);
+        else
+            _rows[index] = new TunnelRow(tunnel);
+    }
+
+    private void UpdateBadge(uint color)
+    {
         var dot = Windows.UI.Color.FromArgb(255, (byte)(color >> 16), (byte)(color >> 8), (byte)color);
         if (Badge.Fill is not SolidColorBrush brush || brush.Color != dot)
             Badge.Fill = new SolidColorBrush(dot);
-        for (var i = 0; i < tunnels.Length; i++)
-        {
-            if (i == _rows.Count)
-                _rows.Add(new TunnelRow(tunnels[i]));
-            else if (_rows[i].Name == tunnels[i].Name)
-                _rows[i].Update(tunnels[i]);
-            else
-                _rows[i] = new TunnelRow(tunnels[i]);
-        }
-        while (_rows.Count > tunnels.Length)
-            _rows.RemoveAt(_rows.Count - 1);
     }
 
     private void OpenMenu(object sender, RoutedEventArgs args) => ShowMenu();
