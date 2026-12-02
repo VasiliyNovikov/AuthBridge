@@ -1,5 +1,11 @@
 <Project Sdk="MSTest.Sdk">
 
+  <PropertyGroup Condition="'$(TargetFramework)' == '$(WindowsTargetFramework)'">
+    <!-- The referenced executable initializes WinRT. This test host is neither trimmed nor AOT-compiled. -->
+    <WindowsAppSdkUndockedRegFreeWinRTInitialize>false</WindowsAppSdkUndockedRegFreeWinRTInitialize>
+    <CsWinRTAotOptimizerEnabled>false</CsWinRTAotOptimizerEnabled>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="coverlet.MTP" PrivateAssets="all" />
     <ProjectReference Include="..\..\src\AuthBridge\AuthBridge.csproj">

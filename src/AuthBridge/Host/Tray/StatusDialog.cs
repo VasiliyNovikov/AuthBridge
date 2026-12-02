@@ -1,80 +1,80 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using AuthBridge.Common;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 
 namespace AuthBridge.Host;
 
-internal sealed class StatusDialog : IDisposable
+public sealed partial class StatusDialog : Window
 {
+    private readonly ObservableCollection<TunnelRow> _rows = [];
     private readonly int _port;
-    private readonly Label _summary = new()
-    {
-        AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 0, 0, 8), UseMnemonic = false,
-    };
-    private readonly ListView _connections = new()
-    {
-        AccessibleName = "Tunnel connections",
-        Dock = DockStyle.Fill,
-        View = View.Details,
-        FullRowSelect = true,
-        HideSelection = false,
-        MultiSelect = false,
-        ShowItemToolTips = true,
-        HeaderStyle = ColumnHeaderStyle.Nonclickable,
-    };
+    private readonly Func<MenuFlyout> _menu;
 
-    public Form Window { get; }
-
-    public StatusDialog(Icon icon, int port, Func<PingResult> getStatus)
+    internal StatusDialog(int port, ElementTheme theme, bool demo, Func<MenuFlyout> menu)
     {
-        _port = port;
-        Window = TrayDialog.Create("AuthBridge Status", icon);
-        Window.ClientSize = new Size(740, 320);
-        Window.MinimumSize = new Size(480, 220);
-        Window.Padding = new Padding(12);
-        _connections.Columns.Add("Machine", 130);
-        _connections.Columns.Add("State", 100);
-        _connections.Columns.Add("Since (local)", 150);
-        _connections.Columns.Add("Client version", 105);
-        _connections.Columns.Add("Details", 210);
-        var close = new Button { Text = "Close", AutoSize = true, DialogResult = DialogResult.Cancel, Margin = new Padding(0, 8, 0, 0) };
-        var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
-        footer.Controls.Add(close);
-        Window.CancelButton = close;
-        Window.Controls.Add(_connections);
-        Window.Controls.Add(footer);
-        Window.Controls.Add(_summary);
-        Window.VisibleChanged += (_, _) =>
+        InitializeComponent();
+        (_port, _menu) = (port, menu);
+        Connections.ItemsSource = _rows;
+        TrayDialog.Configure(this, Root, theme, 790, 490, showInSwitchers: demo);
+        if (demo)
         {
-            if (Window.Visible)
-                Update(getStatus());
-        };
+            Title = "AuthBridge Demo";
+            Footer.Text = "Demo data only. Right-click the AuthBridge Demo icon in the notification area to open this menu.";
+            MenuButton.Loaded += (_, _) => DispatcherQueue.TryEnqueue(ShowMenu);
+        }
+        else
+            Footer.Text = "Status refreshes every two seconds.";
     }
 
-    public void Dispose() => Window.Dispose();
-
-    public void Update(PingResult status)
+    internal void Update(PingResult status)
     {
+        Identity.Text = $"AuthBridge {AppVersion.Release} on {status.Machine}  |  PID {status.Pid}  |  127.0.0.1:{_port}";
         var tunnels = status.Tunnels;
         var connections = tunnels.Length == 0 ? "No machines configured" : TrayNotification.Connections(tunnels);
-        _summary.Text = $"AuthBridge {AppVersion.Release} on {status.Machine}  |  PID {status.Pid}  |  127.0.0.1:{_port}\r\n" +
-            $"{connections}  |  Active relay sessions: {status.Sessions}";
-
+        Summary.Text = $"{connections}  |  Active relay sessions: {status.Sessions}";
+        var color = TrayNotification.Color(tunnels);
+        var dot = Windows.UI.Color.FromArgb(255, (byte)(color >> 16), (byte)(color >> 8), (byte)color);
+        if (Badge.Fill is not SolidColorBrush brush || brush.Color != dot)
+            Badge.Fill = new SolidColorBrush(dot);
         for (var i = 0; i < tunnels.Length; i++)
-            UpdateRow(i, tunnels[i]);
-        while (_connections.Items.Count > tunnels.Length)
-            _connections.Items.RemoveAt(_connections.Items.Count - 1);
+        {
+            if (i == _rows.Count)
+                _rows.Add(new TunnelRow(tunnels[i]));
+            else if (_rows[i].Name == tunnels[i].Name)
+                _rows[i].Update(tunnels[i]);
+            else
+                _rows[i] = new TunnelRow(tunnels[i]);
+        }
+        while (_rows.Count > tunnels.Length)
+            _rows.RemoveAt(_rows.Count - 1);
     }
 
-    private void UpdateRow(int index, TunnelStatus tunnel)
+    private void OpenMenu(object sender, RoutedEventArgs args) => ShowMenu();
+    private void ShowMenu() => _menu().ShowAt(MenuButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight });
+    private void CloseWindow(object sender, RoutedEventArgs args) => Close();
+}
+
+public sealed partial class TunnelRow : INotifyPropertyChanged
+{
+    private TunnelStatus _tunnel;
+    internal TunnelRow(TunnelStatus tunnel) => _tunnel = tunnel;
+    public string Name => _tunnel.Name;
+    public string State => _tunnel.State;
+    public string Detail => _tunnel.Detail;
+    public Visibility DetailVisibility => Detail.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    public string Metadata => $"Since {_tunnel.Since.LocalDateTime:yyyy-MM-dd HH:mm:ss} (local)  |  Client: {(string.IsNullOrEmpty(_tunnel.Client) ? "not reported" : _tunnel.Client)}";
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public override string ToString() => $"{Name}: {State}";
+
+    internal void Update(TunnelStatus tunnel)
     {
-        var row = index < _connections.Items.Count ? _connections.Items[index] : _connections.Items.Add("");
-        if (Equals(row.Tag, tunnel))
+        if (_tunnel == tunnel)
             return;
-        if (row.Text != tunnel.Name)
-            row.Selected = false;
-        row.Tag = tunnel;
-        row.SubItems.Clear();
-        row.Text = tunnel.Name;
-        row.SubItems.AddRange([tunnel.State, tunnel.Since.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss"), tunnel.Client, tunnel.Detail]);
-        row.ToolTipText = tunnel.Detail;
+        _tunnel = tunnel;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
 }

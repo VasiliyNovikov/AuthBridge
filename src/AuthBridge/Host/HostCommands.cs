@@ -5,7 +5,7 @@ using AuthBridge.Common;
 
 namespace AuthBridge.Host;
 
-[SupportedOSPlatform("windows")]
+[SupportedOSPlatform("windows10.0.17763")]
 internal static partial class HostCommands
 {
     /// <summary>How long the helper may take to exit once asked, and again once terminated.</summary>
@@ -14,7 +14,8 @@ internal static partial class HostCommands
     public static HostCommandLine CreateCommand() => new(StatusAsync, InstallRemoteAsync, RemoteAsync)
     {
         Cli.Command("serve", "Run the helper in the foreground.", HelperHost.RunAsync),
-        Cli.Command("start", "Start the background helper.", () => StartAsync(AppContext.BaseDirectory)),
+        Cli.Command("start", "Start the background helper.", () => StartAsync(InstalledPackage.Running.Location)),
+        TrayDemo.CreateCommand(),
         Cli.Command("stop", "Stop the background helper.", StopAsync),
         Cli.Command("install", "Install for this user, start the helper now and at logon, and add it to PATH.", InstallAsync),
         TrayUpdate.CreateCommand(Paths.StateDir, UpdateAsync),
@@ -32,7 +33,7 @@ internal static partial class HostCommands
         foreach (var standardHandle in StandardHandles)
             SetHandleInformation(GetStdHandle(standardHandle), HandleFlagInherit, 0);
         // Redirected streams detach the helper from this console.
-        var helper = Processes.StartInfo(new InstalledPackage(folder).HelperExecutable, ["serve"]);
+        var helper = Processes.StartInfo(new InstalledPackage(folder).HelperExecutable, new[] { "serve" });
         helper.WorkingDirectory = Paths.StateDir;
         using var child = Process.Start(helper) ?? throw new IOException("could not launch the helper");
     }
@@ -103,7 +104,7 @@ internal static partial class HostCommands
     private static async Task<int> InstallAsync()
     {
         var installation = InstalledPackage.CurrentUser;
-        if (await installation.InstallFromAsync(AppContext.BaseDirectory, StopIfRunningAsync))
+        if (await installation.InstallFromAsync(InstalledPackage.Running.Location, StopIfRunningAsync))
             Console.WriteLine($"installed authbridge {AppVersion.Release} in {installation.Location}");
         UserRegistration.Register(installation);
         return await StartAsync(installation.Location);
@@ -122,7 +123,7 @@ internal static partial class HostCommands
             Targets = [.. config.Targets.Where(target => target.Name != name), new Target(name, ssh, $"{machine.Home}/{Paths.StateDirName}")],
         });
         Console.WriteLine($"tunnel '{name}' saved to {HostConfig.FilePath}");
-        if (await StartAsync(AppContext.BaseDirectory) != 0)
+        if (await StartAsync(InstalledPackage.Running.Location) != 0)
             return 1;
         var status = await RemoteClient.WaitForTunnelAsync(name, PingAsync, command => Ssh.RunAsync(ssh, command), TimeSpan.FromSeconds(3));
         if (status is null)

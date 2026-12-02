@@ -7,7 +7,7 @@ using AuthBridge.Common;
 namespace AuthBridge.Host;
 
 /// <summary>Runs the Windows helper, its tray icon, and its configured tunnels until shutdown.</summary>
-[SupportedOSPlatform("windows")]
+[SupportedOSPlatform("windows10.0.17763")]
 internal static partial class HelperHost
 {
     public static async Task<int> RunAsync()
@@ -42,7 +42,8 @@ internal static partial class HelperHost
         Console.CancelKeyPress += OnCancel;
         try
         {
-            using var tray = TrayIcon.Start(helper, new TrayUpdater(settings, updates, helper), RequestStop);
+            using var updater = new TrayUpdater(settings, updates, helper);
+            using var tray = TrayIcon.Start(() => new TraySession(helper.Port, helper.GetStatus, updater), RequestStop);
             Log.Info($"helper listening on 127.0.0.1:{helper.Port} (pid {Environment.ProcessId})");
             var maintenance = MaintainAsync(helper, settings, tunnels, updates, stopping.Token);
             await Task.WhenAny(stopRequested.Task, maintenance);

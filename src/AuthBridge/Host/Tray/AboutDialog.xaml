@@ -1,0 +1,19 @@
+<Window
+    x:Class="AuthBridge.Host.AboutDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="About AuthBridge">
+    <Grid x:Name="Root" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Padding="24" ColumnSpacing="18">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Image Source="ms-appx:///AuthBridge.ico" Width="48" Height="48" VerticalAlignment="Top" />
+        <StackPanel Grid.Column="1" Spacing="8">
+            <TextBlock Text="AuthBridge" Style="{ThemeResource TitleTextBlockStyle}" />
+            <TextBlock x:Name="VersionText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="Sign in on remote Linux machines with your Windows browser." TextWrapping="Wrap" />
+            <Button Content="Close" Click="CloseWindow" Margin="0,8,0,0" />
+        </StackPanel>
+    </Grid>
+</Window>

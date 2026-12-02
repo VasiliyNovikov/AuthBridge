@@ -45,7 +45,7 @@ internal sealed class HelperControl(Func<Task<PingResult?>> ping, TextWriter out
         _ = process.SafeHandle; // Pin the Windows process identity across the image check and termination.
         var image = process.MainModule?.FileName;
         if (process.Id == Environment.ProcessId || !(InstalledPackage.CurrentUser.ContainsExecutable(image)
-            || new InstalledPackage(AppContext.BaseDirectory).ContainsExecutable(image)))
+            || InstalledPackage.Running.ContainsExecutable(image)))
             throw new IOException($"refusing to terminate unrecognized helper process {process.Id}");
         // The tray updater is a child of the old helper and must survive its shutdown.
         process.Kill();

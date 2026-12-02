@@ -9,6 +9,9 @@ using Microsoft.CodeAnalysis.CodeMetrics;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.MSBuild;
 
+if (!OperatingSystem.IsWindows())
+    throw new PlatformNotSupportedException("The Windows metrics build needs the WinUI XAML compiler on Windows.");
+
 // MSBuildWorkspace opens the project in this process.
 Directory.SetCurrentDirectory(Repository.Root);
 var output = Repository.Artifact("coupling", "report.json");
@@ -17,12 +20,17 @@ var baseline = Repository.LoadBaseline();
 
 var projectPath = Path.Combine("src", "AuthBridge", "AuthBridge.csproj");
 // The Windows build also contains the client sources; the Linux build excludes the desktop UI.
-const string framework = "net11.0-windows";
-var restore = Repository.Dotnet("restore", projectPath, $"-p:TargetFramework={framework}");
+var restore = Repository.Dotnet("restore", projectPath);
 if (restore != 0)
     return restore;
 
-using var workspace = MSBuildWorkspace.Create(new Dictionary<string, string> { ["Configuration"] = "Release", ["TargetFramework"] = framework });
+using var workspace = MSBuildWorkspace.Create(new Dictionary<string, string>
+{
+    ["Configuration"] = "Release",
+    // Keep the design-time XAML pass separate from previous builds and publishes.
+    ["IntermediateOutputPath"] = Path.Combine("obj", "coupling") + Path.DirectorySeparatorChar,
+    ["EnableWinUIDesignTimeGeneratedXamlCompileItems"] = "false",
+});
 var project = await workspace.OpenProjectAsync(projectPath);
 var compilation = await project.GetCompilationAsync() ?? throw new InvalidDataException("Cannot compile the AuthBridge project.");
 var errors = workspace.Diagnostics.Where(d => d.Kind == WorkspaceDiagnosticKind.Failure).Select(d => d.Message)
@@ -31,7 +39,10 @@ if (errors.Length != 0)
     throw new InvalidDataException(string.Join(Environment.NewLine, errors));
 
 var metrics = await CodeAnalysisMetricData.ComputeAsync(new CodeMetricsAnalysisContext(compilation, CancellationToken.None));
-var sourcePaths = project.Documents.Select(document => document.FilePath).OfType<string>().ToHashSet(StringComparer.Ordinal);
+var projectRoot = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
+var sourcePaths = project.Documents.Select(document => document.FilePath).OfType<string>()
+    .Where(path => Path.GetRelativePath(projectRoot, path).Split(Path.DirectorySeparatorChar)[0] is not (".." or "bin" or "obj"))
+    .ToHashSet(StringComparer.Ordinal);
 var types = metrics.Children.SelectMany(ns => ns.Children)
     .Select(type => new
     {

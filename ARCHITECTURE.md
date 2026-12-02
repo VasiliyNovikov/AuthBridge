@@ -114,19 +114,21 @@ sign-in secrets. URL logging strips the query and fragment; only selected, bound
   the optional browser command, and the automatic-update preference. [HostConfig](src/AuthBridge/Host/HostConfig.cs)
   serializes edits under a writer lock and replaces the file. The running helper retains the last valid settings
   on a malformed edit. `host.log` records helper activity; `update.log` records the latest tray update.
-- **Tray:** [TrayIcon](src/AuthBridge/Host/Tray/TrayIcon.cs) runs a WinForms message loop on an STA thread.
-  `NotifyIcon` manages the Explorer icon; the menu and its Status and About dialogs use the system color mode selected
-  at startup. [Status](src/AuthBridge/Host/Tray/StatusDialog.cs) reads the same in-process snapshot as `/v1/ping`
+- **Tray:** [TrayIcon](src/AuthBridge/Host/Tray/TrayIcon.cs) runs a WinUI 3 application on an STA dispatcher.
+  `Shell_NotifyIconW` publishes the badged icon and update notifications. The WinUI `MenuFlyout`, Status and About
+  windows use theme resources; the title bars follow the Windows app mode. [Status](src/AuthBridge/Host/Tray/StatusDialog.cs) reads the same in-process snapshot as `/v1/ping`
   on opening. While visible, it shows the snapshot used for the tray icon on each two-second tick; it makes no
-  network requests. A separate hidden [control window](src/AuthBridge/Host/Tray/TrayControlWindow.cs) owns the
-  active dialog and receives stop and idle-update requests addressed to the helper's PID, even without Explorer or
-  with a dialog open.
+  network requests. A separate [control window](src/AuthBridge/Host/Tray/TrayControlWindow.cs) anchors the flyout,
+  re-registers the icon when Explorer restarts, and receives PID-addressed stop and idle-update requests even
+  without Explorer or with another window open. `authbridge demo` uses the same UI with a distinct window caption,
+  fake snapshots and in-memory update actions. It does not open a control port or touch user settings.
 - **Linux:** The client is installed at `~/.local/bin/authbridge`. It locates `~/.authbridge` using the account's
   home directory rather than a caller's `$HOME`. This directory holds tunnel sockets, the client install lock,
   and `client.log`. Relay sessions, pending replies, and one-use browser links live in memory, not in either
   machine's configuration.
 - **Distribution:** [release.cs](release.cs) produces self-contained x64 and Arm64 packages. The Linux client is
-  trimmed and does not reference Windows Desktop. The Windows target bundles WinForms without trimming. Each Windows
+  trimmed and does not reference Windows UI libraries. The unpackaged Windows executable bundles WinUI and its
+  resources without trimming; these extract on first use, but package files are located beside the executable. Each Windows
   package carries console and windowless copies of the same executable and both Linux clients. `install-remote` performs
   first installation. Each ready tunnel checks an existing client and upgrades it only if older; the check is
   cancelled and awaited when that connection ends. [RemoteClient](src/AuthBridge/Host/RemoteClient.cs) verifies

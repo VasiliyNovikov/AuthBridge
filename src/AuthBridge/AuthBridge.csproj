@@ -12,26 +12,31 @@
     <DebugType>embedded</DebugType>
     <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
-    <PublishTrimmed Condition="'$(TargetFramework)' != 'net11.0-windows'">true</PublishTrimmed>
+    <PublishTrimmed Condition="'$(TargetFramework)' != '$(WindowsTargetFramework)'">true</PublishTrimmed>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <ApplicationIcon>AuthBridge.ico</ApplicationIcon>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-windows'">
-    <UseWindowsForms>true</UseWindowsForms>
-    <!-- The CLI needs a console; release.cs creates a separate windowless copy for logon. -->
-    <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  <PropertyGroup Condition="'$(TargetFramework)' == '$(WindowsTargetFramework)'">
+    <UseWinUI>true</UseWinUI>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <!-- WinUI requires full extraction of an unpackaged single-file app, including its PRI and XAML. -->
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);NETSDK1244</MSBuildWarningsAsMessages>
+    <ApplicationManifest>Host\Tray\app.manifest</ApplicationManifest>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(TargetFramework)' != 'net11.0-windows'">
+  <ItemGroup Condition="'$(TargetFramework)' == '$(WindowsTargetFramework)'">
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" />
+    <PackageReference Include="System.Drawing.Common" />
+    <Content Include="AuthBridge.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != '$(WindowsTargetFramework)'">
     <Compile Remove="Host\Tray\**\*.cs;Host\HelperHost.cs;Host\HostCommands.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="System.CommandLine" />
-    <!-- The tray icon adds a status dot to its images. -->
-    <EmbeddedResource Include="AuthBridge.ico" LogicalName="AuthBridge.ico" Condition="'$(UseWindowsForms)' == 'true'" />
     <InternalsVisibleTo Include="AuthBridge.Tests" />
   </ItemGroup>
 

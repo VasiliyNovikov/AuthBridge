@@ -18,7 +18,7 @@ dotnet release.cs 1.2.3  # self-contained single-file binaries (trimmed on Linux
 ```
 
 Warnings are errors, including trimming warnings. CI (`.github/workflows/build.yml`) runs unit tests on x64 and Arm64
-Linux and x64 Windows, and builds all packages on Linux with `release.cs`. Each package runs on its native architecture:
+Linux and x64 Windows, and builds all packages on Windows with `release.cs` (the WinUI XAML compiler needs Windows). Each package runs on its native architecture:
 the Linux clients print their version, and the Windows runners check the executable's version resource, install the helper,
 repeat installation in place, verify its logon command and user PATH entry, and stop it. For a `vX.Y.Z` tag, CI
 publishes those same packages as a GitHub release.
@@ -70,7 +70,7 @@ generated file. A diagnostic over a ceiling or below the floor fails the build b
 project-wide config also enables CA1509 so malformed analyzer thresholds fail the build rather than disabling the
 checks. The test project and build scripts do not opt in. An ordinary build does not run the reporting script.
 
-The Ubuntu x64 job runs `dotnet coupling.cs` to check all six [Roslyn metrics](https://learn.microsoft.com/visualstudio/code-quality/code-metrics-values)
+The Windows x64 job runs `dotnet coupling.cs` to check all six [Roslyn metrics](https://learn.microsoft.com/visualstudio/code-quality/code-metrics-values)
 in one Release compilation of the Windows target (including all client sources) and produce the report. The build
 and report share thresholds, but the SDK does not diagnose generated source and CA1501 excludes `System` namespaces
 from the inheritance chain. The report retains
@@ -157,7 +157,7 @@ One executable, `authbridge`; `Program.cs` runs the Windows or the Linux command
   related behavior together, and make control flow easy to follow.
 - Apply SOLID principles pragmatically: give each component a clear responsibility and make its dependencies explicit.
   Add an interface or layer only when it makes a concrete change easier to implement or test.
-- Use System.CommandLine for the CLI and WinForms for the Windows tray UI; otherwise use only the base class library.
+- Use System.CommandLine for the CLI and WinUI 3 for the Windows tray UI; otherwise use only the base class library.
   Register wire types in the source-generated `Json` context in `Common/Protocol.cs`; on-disk Windows settings use
   `HostConfigJson` in `Host/HostConfig.cs`.
 - Package versions, including those of the file-based apps, live only in `Directory.Packages.props` (central package
@@ -175,15 +175,16 @@ One executable, `authbridge`; `Program.cs` runs the Windows or the Linux command
   handles before it starts the helper; otherwise `authbridge start` never finishes when its output is redirected.
 - `release.cs` derives `authbridgew.exe` from `authbridge.exe` by setting the PE subsystem to GUI, so the helper
   started at logon has no console window.
-- Only the Windows target references WinForms and publishes untrimmed. `NotifyIcon` handles Explorer restarts.
+- Only the Windows target references WinUI and publishes untrimmed. The tray handles Explorer's `TaskbarCreated`.
   The separate hidden control window keeps the `AuthBridgeTray` caption and stop/idle-update messages so a new
-  command can find and stop an older helper. Look up the caption and verify the PID, not the WinForms window class.
+  command can find and stop an older helper. Look up the caption and verify the PID, not the window class.
 - Automatic updates are opt-in. After staging a release, the automatic updater must get the tray's idle-close
   acknowledgement before replacing files. The helper checks the preference and active relays again at that point;
   a cached ping with zero sessions is not enough.
 - Windows 11 keeps an icon's first tooltip as its name, so `StatusIcon` adds the icon with the tooltip `AuthBridge`
   before it sets the status.
-- `AuthBridge.ico` is the executable's icon and, as an embedded resource, the base of the tray icon and the About image.
+- `AuthBridge.ico` is the executable's icon and a bundled content file used by WinUI and the badged tray icon.
+  `AppContext.BaseDirectory` locates extracted UI resources; `InstalledPackage.Running` locates the release files.
 - Windows cannot overwrite or delete a running or memory-mapped executable, even shortly after its process exits, but
   it can rename one. `InstalledPackage` therefore writes each new file beside the old one, renames the old one to
   `*.authbridge-old`, and moves the new one into place; the helper deletes the old files when it starts.

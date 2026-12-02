@@ -4,6 +4,9 @@
 // Usage: dotnet release.cs [version]
 using System.IO.Compression;
 
+if (!OperatingSystem.IsWindows())
+    throw new PlatformNotSupportedException("Building the Windows packages needs the WinUI XAML compiler on Windows.");
+
 var version = args is [var value] ? value : "0.0.0-dev";
 var root = Repository.Root;
 var artifacts = Path.Combine(root, "artifacts");

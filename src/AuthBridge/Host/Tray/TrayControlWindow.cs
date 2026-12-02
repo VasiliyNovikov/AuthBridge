@@ -1,56 +1,125 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Windows.Graphics;
+using WinRT.Interop;
 
 namespace AuthBridge.Host;
 
-/// <summary>Owns the tray dialogs and receives stop and idle-update requests independently of Explorer.</summary>
-internal sealed partial class TrayControlWindow : NativeWindow, IDisposable
+/// <summary>The hidden top-level window receives shell callbacks, stop and idle-update messages.
+/// A one-pixel client area gives the WinUI menu a XamlRoot at the notification icon.</summary>
+internal sealed partial class TrayControlWindow : IDisposable
 {
     private const string WindowCaption = "AuthBridgeTray";
     private const int CloseMessage = 0x0010, AutomaticUpdateReady = 0x8002;
+    internal const uint IconMessage = 0x8003;
     private const uint AbortIfHung = 0x0002;
-    private readonly TrayUpdater _updates;
+    private readonly uint _taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
+    private readonly Window _window = new();
+    private readonly Grid _anchor = new();
+    private readonly SubclassProc _callback;
+    private readonly ITrayUpdates _updates;
+    private nint _handle;
+    private MenuFlyout? _menu;
 
-    public TrayControlWindow(TrayUpdater updates)
+    public TrayControlWindow(ITrayUpdates updates, bool demo, ElementTheme theme)
     {
         _updates = updates;
-        CreateHandle(new CreateParams { Caption = WindowCaption });
+        _anchor.RequestedTheme = theme;
+        _window.Content = _anchor;
+        _window.Title = demo ? "AuthBridgeDemoTray" : WindowCaption;
+        _window.AppWindow.IsShownInSwitchers = false;
+        var presenter = (OverlappedPresenter)_window.AppWindow.Presenter;
+        presenter.SetBorderAndTitleBar(false, false);
+        presenter.IsResizable = false;
+        presenter.PreferredMinimumWidth = presenter.PreferredMinimumHeight = 0;
+        _window.Activated += (_, e) =>
+        {
+            if (e.WindowActivationState == WindowActivationState.Deactivated)
+                _menu?.Hide();
+        };
+        _handle = WindowNative.GetWindowHandle(_window);
+        _callback = WndProc;
+        if (_taskbarCreated == 0 || !SetWindowSubclass(_handle, _callback, 1, 0))
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "Could not initialize the tray control window.");
     }
 
-    public Form? OpenDialog { get; private set; }
+    public nint Handle => _handle;
+    public event Action? CloseRequested;
+    public event Action? ExplorerRestarted;
+    public event Action<PointInt32>? MenuRequested;
 
-    public void ShowDialog(Form dialog)
+    public void ShowMenu(MenuFlyout menu, PointInt32 point)
     {
-        OpenDialog = dialog;
-        try
+        _menu?.Hide();
+        _menu = menu;
+        // The helper may be stopped while this out-of-window popup is still closing.
+        menu.AreOpenCloseAnimationsEnabled = false;
+        menu.ShouldConstrainToRootBounds = false;
+        menu.Closed += (_, _) =>
         {
-            dialog.ShowDialog(this);
-        }
-        finally
+            if (_menu != menu)
+                return;
+            _menu = null;
+            _window.AppWindow.Hide();
+        };
+        _window.AppWindow.MoveAndResize(new RectInt32(point.X, point.Y, 1, 1));
+        _window.AppWindow.Show();
+        _window.Activate();
+        SetForegroundWindow(_handle);
+        if (_anchor.IsLoaded)
+            ShowAtAnchor(menu);
+        else
+            _anchor.Loaded += Loaded;
+
+        void Loaded(object sender, RoutedEventArgs args)
         {
-            OpenDialog = null;
+            _anchor.Loaded -= Loaded;
+            if (_menu == menu)
+                ShowAtAnchor(menu);
         }
     }
 
-    public void Dispose() => DestroyHandle();
-
-    public bool PostClose() => PostClose(Handle);
-    public void Activate() => SetForegroundWindow(Handle);
-
-    protected override void WndProc(ref Message message)
+    private void ShowAtAnchor(MenuFlyout menu)
     {
-        switch (message.Msg)
+        menu.XamlRoot = _anchor.XamlRoot;
+        menu.ShowAt(_anchor, new FlyoutShowOptions { Position = new Windows.Foundation.Point(0, 0) });
+    }
+
+    public bool PostClose() => PostClose(Volatile.Read(ref _handle));
+
+    private nint WndProc(nint hwnd, uint message, nint wParam, nint lParam, nuint id, nuint data)
+    {
+        if (message == _taskbarCreated)
+            ExplorerRestarted?.Invoke();
+        switch (message)
         {
             case CloseMessage:
-                OpenDialog?.Close();
-                Application.ExitThread();
-                return;
+                _window.DispatcherQueue.TryEnqueue(() => CloseRequested?.Invoke());
+                return 0;
             case AutomaticUpdateReady:
-                message.Result = _updates.TryRequestIdleRestart((int)message.WParam, PostClose) ? 1 : 0;
-                return;
-            default:
-                base.WndProc(ref message);
-                return;
+                return _updates.TryRequestIdleRestart((int)wParam, PostClose) ? 1 : 0;
+            case IconMessage:
+                // NOTIFYICON_VERSION_4: context menu, mouse selection, or keyboard selection.
+                if ((lParam & 0xFFFF) is 0x007B or 0x0400 or 0x0401)
+                    MenuRequested?.Invoke(new PointInt32((short)wParam, (short)(wParam >> 16)));
+                return 0;
         }
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+
+    public void Dispose()
+    {
+        var handle = Interlocked.Exchange(ref _handle, 0);
+        CloseRequested = null; // Another WM_CLOSE may already have queued a dispatcher callback.
+        RemoveWindowSubclass(handle, _callback, 1);
+        var menu = _menu;
+        _menu = null;
+        menu?.Hide();
+        _window.Close();
     }
 
     public static bool RequestExit(int processId) => Request(processId, PostClose);
@@ -60,7 +129,7 @@ internal sealed partial class TrayControlWindow : NativeWindow, IDisposable
 
     private static bool Request(int processId, Func<nint, bool> send)
     {
-        // The pre-WinForms helper has the same caption and messages, but a different window class.
+        // Earlier helpers have the same caption and messages, but different window classes.
         for (nint window = 0; (window = FindWindowExW(0, window, null, WindowCaption)) != 0;)
         {
             if (GetWindowThreadProcessId(window, out var owner) != 0 && owner == processId)
@@ -71,6 +140,17 @@ internal sealed partial class TrayControlWindow : NativeWindow, IDisposable
 
     private static bool PostClose(nint window) => window != 0 && PostMessageW(window, CloseMessage, 0, 0) != 0;
 
+    private delegate nint SubclassProc(nint hwnd, uint message, nint wParam, nint lParam, nuint id, nuint data);
+
+    [LibraryImport("comctl32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowSubclass(nint window, SubclassProc proc, nuint id, nuint data);
+    [LibraryImport("comctl32.dll")]
+    private static partial int RemoveWindowSubclass(nint window, SubclassProc proc, nuint id);
+    [LibraryImport("comctl32.dll")]
+    private static partial nint DefSubclassProc(nint window, uint message, nint wParam, nint lParam);
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    private static partial uint RegisterWindowMessageW(string message);
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial nint FindWindowExW(nint parent, nint after, string? className, string windowName);
     [LibraryImport("user32.dll")]

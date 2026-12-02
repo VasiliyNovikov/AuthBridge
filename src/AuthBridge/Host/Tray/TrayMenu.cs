@@ -1,56 +1,40 @@
-using System.Diagnostics;
-using AuthBridge.Common;
+using Microsoft.UI.Xaml.Controls;
 
 namespace AuthBridge.Host;
 
 internal static class TrayMenu
 {
-    public static void Populate(ContextMenuStrip menu, TrayUpdater updates, Form status, Form about, TrayControlWindow window, Action<string> report)
+    public static MenuFlyout Create(ITrayUpdates updates, Action status, Action openLog, Action about, Action exit, Action<string> report)
     {
-        menu.RenderMode = ToolStripRenderMode.System;
-        menu.Items.Add("Status", null, (_, _) => window.ShowDialog(status));
-        menu.Items.Add("Open log", null, (_, _) =>
+        var menu = new MenuFlyout();
+        var displayed = updates.AvailableVersion;
+        menu.Items.Add(Item("Status", Symbol.View, status));
+        menu.Items.Add(Item("Open log", Symbol.Document, openLog));
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var check = new MenuFlyoutItem
         {
-            if (Log.FilePath is { } log)
-                Process.Start(new ProcessStartInfo(log) { UseShellExecute = true })?.Dispose();
-        });
-        AddUpdateItem(menu, updates, report);
-        var automatic = new ToolStripMenuItem("Auto-update");
-        automatic.Click += (_, _) => updates.SetUpdateAutomatically(!automatic.Checked);
-        menu.Items.Add(automatic);
-        menu.Items.Add("About", null, (_, _) => window.ShowDialog(about));
-        menu.Items.Add("Exit", null, (_, _) => window.PostClose());
-        menu.Opening += (_, e) =>
-        {
-            if (window.OpenDialog is { } dialog)
-            {
-                e.Cancel = true;
-                dialog.Activate();
-            }
-            automatic.Checked = updates.UpdateAutomatically;
+            Text = displayed is null ? "Check for updates" : $"Update to {displayed}",
+            Icon = new SymbolIcon(Symbol.Sync), IsEnabled = !updates.IsBusy,
         };
-    }
-
-    private static void AddUpdateItem(ContextMenuStrip menu, TrayUpdater updates, Action<string> report)
-    {
-        const string checkLabel = "Check for updates";
-        var item = menu.Items.Add(checkLabel);
-        string? displayedVersion = null;
-        void Refresh()
+        check.Click += async (_, _) =>
         {
-            displayedVersion = updates.AvailableVersion;
-            item.Text = displayedVersion is null ? checkLabel : $"Update to {displayedVersion}";
-            item.Enabled = !updates.IsBusy;
-        }
-        menu.Opening += (_, _) => Refresh();
-        item.Click += async (_, _) =>
-        {
-            var message = await updates.CheckOrUpdateAsync(displayedVersion);
-            if (menu.IsDisposed)
-                return;
-            Refresh();
-            if (message is not null)
+            if (await updates.CheckOrUpdateAsync(displayed) is { } message)
                 report(message);
         };
+        menu.Items.Add(check);
+        var automatic = new ToggleMenuFlyoutItem { Text = "Auto-update", IsChecked = updates.UpdateAutomatically };
+        automatic.Click += (_, _) => updates.SetUpdateAutomatically(automatic.IsChecked);
+        menu.Items.Add(automatic);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(Item("About", Symbol.Help, about));
+        menu.Items.Add(Item("Exit", Symbol.LeaveChat, exit));
+        return menu;
+    }
+
+    private static MenuFlyoutItem Item(string text, Symbol icon, Action click)
+    {
+        var item = new MenuFlyoutItem { Text = text, Icon = new SymbolIcon(icon) };
+        item.Click += (_, _) => click();
+        return item;
     }
 }

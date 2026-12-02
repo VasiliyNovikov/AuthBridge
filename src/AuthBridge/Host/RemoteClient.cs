@@ -91,7 +91,7 @@ internal static class RemoteClient
     /// <summary>Installs the client that matches this helper.</summary>
     public static async Task<string> UploadAsync(IEnumerable<string> ssh, string architecture, CancellationToken cancel = default)
     {
-        var client = Path.Combine(AppContext.BaseDirectory, InstalledPackage.LinuxClientName(architecture));
+        var client = Path.Combine(InstalledPackage.Running.Location, InstalledPackage.LinuxClientName(architecture));
         if (!File.Exists(client))
             throw new IOException($"no client for {architecture}: {client} is missing");
         await using var binary = File.OpenRead(client);

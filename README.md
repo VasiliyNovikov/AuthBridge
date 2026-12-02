@@ -143,6 +143,7 @@ to check a named tunnel on Windows or hand off a Linux sign-in to the user's bro
 | `authbridge remote NAME ARGS...` | Run the Linux client on that machine, for example `authbridge remote devbox --setup-gcm`. |
 | `authbridge update` | Install the latest release; each Linux machine gets the matching client when its tunnel connects. |
 | `authbridge start`, `stop`, `status` | Control the background helper; `serve` runs it in the foreground. |
+| `authbridge demo` | Preview the tray icon, menu, and windows with sample connections, without starting or changing the helper. Use `--theme Dark` or `--theme Light` to preview either theme. |
 
 | Linux | |
 | --- | --- |
@@ -155,9 +156,8 @@ On Windows, the dot on the helper's notification area icon is green when all mac
 are, and gray when none are. Right-click and choose **Status** for a live list of machines, tunnel states, last state
 changes, client versions, and connection errors. The dialog also shows the helper's version, machine,
 PID, listening address, and active relay count. Hover over the icon for a quick summary.
-The menu also lets you open the log, exit, or choose **About**. On Windows 11 and later, the menu and dialogs use the
-Windows app theme selected when the helper starts. Restart the helper to pick up a light/dark change. Contrast themes take
-precedence; Windows 10 uses the standard system colors.
+The menu also lets you open the log, exit, or choose **About**. The WinUI 3 menu and windows follow the Windows
+app theme, including changes between light and dark while they are open. Windows contrast themes take precedence.
 The helper checks for updates at startup and every five minutes using only GitHub's release redirect headers.
 If checks fail, it keeps the last known result and waits longer between attempts, up to an hour. The tray menu
 shows **Check for updates** when no newer release is known. Choose it to check immediately and get a tray notification;

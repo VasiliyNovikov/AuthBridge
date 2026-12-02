@@ -18,6 +18,21 @@ internal sealed class InstalledPackage(string location)
     public static InstalledPackage CurrentUser { get; } =
         new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "AuthBridge"));
 
+    // A single-file WinUI app extracts its runtime and XAML to AppContext.BaseDirectory.
+    // The other executable and the Linux clients stay next to the original apphost.
+    public static InstalledPackage Running { get; } = LocateRunningPackage();
+
+    private static InstalledPackage LocateRunningPackage()
+    {
+        if (Environment.ProcessPath is { } exe)
+        {
+            var package = new InstalledPackage(Path.GetDirectoryName(exe)!);
+            if (package.ContainsExecutable(exe))
+                return package;
+        }
+        return new InstalledPackage(AppContext.BaseDirectory);
+    }
+
     public string Location { get; } = location;
 
     private string ConsoleExecutable => Path.Combine(Location, ConsoleName);
@@ -31,7 +46,7 @@ internal sealed class InstalledPackage(string location)
 
     // The updater stops its parent helper, so it must not rely on pipes owned by that helper.
     public ProcessStartInfo TrayUpdateStartInfo(bool automatic = false) =>
-        new(HelperExecutable, ["update", automatic ? TrayUpdate.AutomaticOptionName : TrayUpdate.OptionName])
+        new(HelperExecutable, new[] { "update", automatic ? TrayUpdate.AutomaticOptionName : TrayUpdate.OptionName })
         {
             UseShellExecute = false,
             CreateNoWindow = true, // Also covers installations with only the console executable.

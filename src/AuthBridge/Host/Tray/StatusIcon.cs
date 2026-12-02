@@ -1,3 +1,4 @@
+using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using AuthBridge.Common;
@@ -6,40 +7,44 @@ namespace AuthBridge.Host;
 
 internal sealed partial class StatusIcon : IDisposable
 {
-    private readonly NotifyIcon _notification;
+    private readonly ShellIcon _shell;
     private readonly Icon _base;
+    private Icon? _badged;
     private uint _color;
+    private readonly string _name;
+    private string? _tip;
 
-    public StatusIcon(Icon icon, ContextMenuStrip menu, TrayControlWindow window)
+    public StatusIcon(nint window, string name)
     {
-        _base = new Icon(icon, SystemInformation.SmallIconSize);
-        _notification = new NotifyIcon { Text = "AuthBridge", ContextMenuStrip = menu };
-        _notification.MouseClick += (_, e) =>
-        {
-            if (e.Button == MouseButtons.Left)
-            {
-                window.Activate();
-                menu.Show(Cursor.Position);
-            }
-        };
+        _name = name;
+        _shell = new ShellIcon(window);
+        var size = (int)(16 * TrayDialog.Scale(window));
+        _base = new Icon(TrayDialog.IconPath, size, size);
     }
 
     public void Show(TunnelStatus[] tunnels)
     {
-        var (tip, color) = TrayNotification.Describe(tunnels);
+        var (tip, color) = TrayNotification.Describe(tunnels, _name);
+        if (tip == _tip && color == _color && _shell.Registered)
+            return;
         if (color != _color)
         {
-            var old = _notification.Icon;
-            _notification.Icon = WithDot(color);
-            old?.Dispose();
+            _badged?.Dispose();
+            _badged = WithDot(color);
             _color = color;
         }
-        // Windows 11 uses the first tooltip as the icon name. Publish the status only after it is visible.
-        _notification.Visible = true;
-        _notification.Text = tip;
+        if (_shell.Show(_badged!.Handle, _name, tip))
+            _tip = tip;
     }
 
-    public void ShowUpdateMessage(string message) => _notification.ShowBalloonTip(5000, "AuthBridge updates", message, ToolTipIcon.Info);
+    public void Restore()
+    {
+        _shell.Registered = false;
+        if (_badged is not null && _tip is { } tip && !_shell.Show(_badged.Handle, _name, tip))
+            _tip = null; // Retry on the next status tick.
+    }
+
+    public void Notify(string message) => _shell.Notify(_name, message);
 
     private Icon WithDot(uint color)
     {
@@ -69,9 +74,8 @@ internal sealed partial class StatusIcon : IDisposable
 
     public void Dispose()
     {
-        var icon = _notification.Icon;
-        _notification.Dispose();
-        icon?.Dispose();
+        _shell.Remove();
+        _badged?.Dispose();
         _base.Dispose();
     }
 

@@ -8,9 +8,9 @@ on Linux x64 and Arm64 and on Windows x64:
 - **Integration tests** send a callback through the helper and relay over real loopback sockets and check the
   application's response. They simulate tunnel drops to verify the callback is not replayed. Linux tests also run
   shell setup and upload commands through `sh`.
-- **Windows tray tests** open Status from the menu and check tunnel details, updates, and the empty state after
-  reopening. They also cover on-demand update checks, versioned install actions, stale offers, the saved auto-update
-  check mark, and real stop and idle-update messages to a test tray thread. They do not install or stop the user's helper.
+- **Windows tray tests** share one WinUI STA dispatcher. They check the status rows, empty state and themed
+  backgrounds, open the tray flyout in dark and light, invoke menu update actions (including stale offers), and send
+  real stop and idle-update messages to the test tray. They do not install or stop the user's helper.
 
 CI runs two additional kinds of tests:
 
@@ -20,10 +20,15 @@ CI runs two additional kinds of tests:
   executable version, installs and reinstalls the helper, verifies logon and PATH registration, and checks status
   and graceful shutdown.
 
-On Linux x64, CI also uses native test coverage for the CRAP complexity gate. The separate Roslyn report targets
-the Windows build so it measures the WinForms host as well as the client sources. A duplicated code check covers all
+On Linux x64, CI also uses native test coverage for the CRAP complexity gate. The separate Roslyn report runs
+on Windows so it measures the WinUI host as well as the client sources. A duplicated code check covers all
 C#, tests included, so repeated test setup fails CI as well.
 See [AGENTS.md](AGENTS.md#build-and-test) for commands and thresholds.
+
+**Interactive Windows preview:** Run `dotnet run --project src\AuthBridge -- demo --theme Dark`. Status opens
+with sample connections and its tray menu expanded. Right-click **AuthBridge Demo** in the notification area
+(possibly under hidden icons) to open the same menu there. Try **About**, **Auto-update**, or a simulated update.
+Close the demo to remove its icon. Omit `--theme` to follow Windows, including live theme changes.
 
 **Manual end-to-end check:** With a live SSH tunnel and a Linux callback listener, run `authbridge --dry-run URL`
 on Linux, then request the redirect URI on Windows. The response should come from the Linux listener. CI does not

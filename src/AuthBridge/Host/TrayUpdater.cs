@@ -3,8 +3,19 @@ using AuthBridge.Common;
 
 namespace AuthBridge.Host;
 
+internal interface ITrayUpdates
+{
+    string? AvailableVersion { get; }
+    bool IsBusy { get; }
+    bool UpdateAutomatically { get; }
+    void SetUpdateAutomatically(bool enabled);
+    Task<string?> CheckOrUpdateAsync(string? displayedVersion);
+    void Refresh();
+    bool TryRequestIdleRestart(int updaterPid, Func<bool> postClose);
+}
+
 /// <summary>Owns the manual and automatic updater on the tray thread. A failed launch is retried only after a fresh release check.</summary>
-internal sealed class TrayUpdater(HostSettings settings, UpdateCheck releases, Helper helper, Func<bool, Process> launch) : IDisposable
+internal sealed class TrayUpdater(HostSettings settings, UpdateCheck releases, Helper helper, Func<bool, Process> launch) : ITrayUpdates, IDisposable
 {
     private Process? _process;
     private bool _checking;
@@ -12,7 +23,7 @@ internal sealed class TrayUpdater(HostSettings settings, UpdateCheck releases, H
     private UpdateCheck.ReleaseOffer? _attempted;
 
     public TrayUpdater(HostSettings settings, UpdateCheck releases, Helper helper) : this(settings, releases, helper,
-        automatic => Process.Start(new InstalledPackage(AppContext.BaseDirectory).TrayUpdateStartInfo(automatic))
+        automatic => Process.Start(InstalledPackage.Running.TrayUpdateStartInfo(automatic))
             ?? throw new IOException("could not start authbridge update")) { }
 
     public string? AvailableVersion => releases.Offer?.Version;
