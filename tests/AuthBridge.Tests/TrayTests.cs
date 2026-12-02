@@ -142,7 +142,7 @@ public sealed class TrayTests
         var dev = new TunnelStatus("dev", "connected", "", since, "1.2.3", "/dev.sock");
         var build = new TunnelStatus("build", "disconnected", "network unavailable", since);
         var snapshot = new PingResult(Protocol.Version, 42, 2, [dev, build], "workstation");
-        var status = new StatusDialog(12345, ElementTheme.Dark, () => new MenuFlyout());
+        var status = new StatusDialog(12345, ElementTheme.Dark);
         try
         {
             status.Update(snapshot);

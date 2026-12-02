@@ -11,26 +11,10 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <Grid ColumnSpacing="16">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel Spacing="4">
-                <TextBlock Text="Connection status" Style="{ThemeResource TitleTextBlockStyle}" />
-                <TextBlock x:Name="Identity" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-            </StackPanel>
-            <DropDownButton x:Name="MenuButton" Grid.Column="1" VerticalAlignment="Top" Click="OpenMenu">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Grid Width="20" Height="20">
-                        <Image Source="ms-appx:///AuthBridge.ico" />
-                        <Ellipse x:Name="Badge" Width="9" Height="9" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                 Stroke="{ThemeResource ApplicationPageBackgroundThemeBrush}" StrokeThickness="1" />
-                    </Grid>
-                    <TextBlock Text="Tray menu" />
-                </StackPanel>
-            </DropDownButton>
-        </Grid>
+        <StackPanel Spacing="4">
+            <TextBlock Text="Connection status" Style="{ThemeResource TitleTextBlockStyle}" />
+            <TextBlock x:Name="Identity" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+        </StackPanel>
         <TextBlock x:Name="Summary" Grid.Row="1" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" />
         <ListView x:Name="Connections" Grid.Row="2" AutomationProperties.Name="Tunnel connections"
                   SelectionMode="Single" HorizontalContentAlignment="Stretch">

@@ -19,7 +19,7 @@ CI runs two additional kinds of tests:
 - **Package smoke tests (x64 and Arm64):** Linux runs the published client with `--version`. Windows checks the
   executable version and command list, installs and reinstalls the helper, and verifies logon and PATH registration.
   It invokes **About** and **Status** through the installed `authbridgew.exe` tray menu and checks their XAML
-  content before verifying graceful shutdown.
+  content, including that Status has no duplicate tray menu, before verifying graceful shutdown.
 
 On Linux x64, CI also uses native test coverage for the CRAP complexity gate. The separate Roslyn report runs
 on Windows so it measures the WinUI host as well as the client sources. A duplicated code check covers all
@@ -28,8 +28,8 @@ See [AGENTS.md](AGENTS.md#build-and-test) for commands and thresholds.
 
 **Interactive Windows preview (source checkout only):** Run `dotnet run --project src\AuthBridge -c TrayPreview -- --theme Dark`.
 Only this non-publishable configuration compiles the preview entry point and fake data. Status opens
-with sample connections and its tray menu expanded. Right-click **AuthBridge Demo** in the notification area
-(possibly under hidden icons) to open the same menu there. Try **About**, **Auto-update**, or a simulated update.
+with sample connections. Right-click **AuthBridge Demo** in the notification area (possibly under hidden icons)
+to open the tray menu. Try **About**, **Auto-update**, or a simulated update.
 Close the demo to remove its icon. Omit `--theme` to follow Windows, including live theme changes.
 
 **Manual end-to-end check:** With a live SSH tunnel and a Linux callback listener, run `authbridge --dry-run URL`

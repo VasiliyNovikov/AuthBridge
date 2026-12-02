@@ -61,6 +61,7 @@ function Test-Dialog($command, $title, $label) {
     $item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $window = Find-Window $title
     $null = Wait-For "'$label' in $title" { Find-Element $window $label }
+    if ($command -eq 'Status' -and (Find-Element $window 'Tray menu')) { throw 'Status duplicated the notification-area menu' }
     [TrayWindowProbe]::Post($window, 0x10, 0, 0)
     Write-Output "Opened $title from the tray."
 }

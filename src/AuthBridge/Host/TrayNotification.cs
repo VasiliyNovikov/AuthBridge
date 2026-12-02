@@ -9,7 +9,7 @@ internal static class TrayNotification
     /// <summary>How many of the configured machines are connected, as the tooltip and the Status dialog show it.</summary>
     public static string Connections(TunnelStatus[] tunnels) => $"{Connected(tunnels)}/{tunnels.Length} connected";
 
-    public static uint Color(TunnelStatus[] tunnels) => Connected(tunnels) switch
+    private static uint Color(TunnelStatus[] tunnels) => Connected(tunnels) switch
     {
         0 => Gray,
         var count when count == tunnels.Length => Green,

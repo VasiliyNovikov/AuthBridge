@@ -59,11 +59,7 @@ public sealed partial class StatusDialog
     {
         Title = TrayDemo.Name;
         AppWindow.IsShownInSwitchers = true;
-        Footer.Text = "Demo data only. Right-click the AuthBridge Demo icon in the notification area to open this menu.";
+        Footer.Text = "Demo data only. Right-click the AuthBridge Demo icon in the notification area for commands.";
         Closed += (_, _) => control.PostClose();
-        if (MenuButton.IsLoaded)
-            ShowMenu();
-        else
-            MenuButton.Loaded += (_, _) => DispatcherQueue.TryEnqueue(ShowMenu);
     }
 }

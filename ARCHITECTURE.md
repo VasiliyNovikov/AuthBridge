@@ -118,7 +118,8 @@ sign-in secrets. URL logging strips the query and fragment; only selected, bound
   `Shell_NotifyIconW` publishes the badged icon and update notifications. The WinUI `MenuFlyout`, Status and About
   windows use theme resources; the title bars follow the Windows app mode. [Status](src/AuthBridge/Host/Tray/StatusDialog.cs) reads the same in-process snapshot as `/v1/ping`
   on opening. While visible, it shows the snapshot used for the tray icon on each two-second tick; it makes no
-  network requests. A separate [control window](src/AuthBridge/Host/Tray/TrayControlWindow.cs) anchors the flyout,
+  network requests. The menu is available only from the notification-area icon. A separate
+  [control window](src/AuthBridge/Host/Tray/TrayControlWindow.cs) anchors the flyout,
   re-registers the icon when Explorer restarts, and receives PID-addressed stop and idle-update requests even
   without Explorer or with another window open. The fake-data [developer preview](eng/TrayDemo.cs) is a separate
   build entry point, not part of the shipped CLI.

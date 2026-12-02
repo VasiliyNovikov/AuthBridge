@@ -51,7 +51,7 @@ internal sealed class TraySession : IDisposable
     {
         if (_status is null)
         {
-            _status = new StatusDialog(_port, _theme, CreateMenu);
+            _status = new StatusDialog(_port, _theme);
             _status.Closed += (_, _) => _status = null;
         }
         _status.Update(_getStatus());

@@ -2,9 +2,6 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using AuthBridge.Common;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Media;
 
 namespace AuthBridge.Host;
 
@@ -12,12 +9,11 @@ public sealed partial class StatusDialog : Window
 {
     private readonly ObservableCollection<TunnelRow> _rows = [];
     private readonly int _port;
-    private readonly Func<MenuFlyout> _menu;
 
-    internal StatusDialog(int port, ElementTheme theme, Func<MenuFlyout> menu)
+    internal StatusDialog(int port, ElementTheme theme)
     {
         InitializeComponent();
-        (_port, _menu) = (port, menu);
+        _port = port;
         Connections.ItemsSource = _rows;
         TrayDialog.Configure(this, Root, theme, 790, 490);
     }
@@ -28,7 +24,6 @@ public sealed partial class StatusDialog : Window
         var tunnels = status.Tunnels;
         var connections = tunnels.Length == 0 ? "No machines configured" : TrayNotification.Connections(tunnels);
         Summary.Text = $"{connections}  |  Active relay sessions: {status.Sessions}";
-        UpdateBadge(TrayNotification.Color(tunnels));
         for (var i = 0; i < tunnels.Length; i++)
             UpdateRow(i, tunnels[i]);
         while (_rows.Count > tunnels.Length)
@@ -45,15 +40,6 @@ public sealed partial class StatusDialog : Window
             _rows[index] = new TunnelRow(tunnel);
     }
 
-    private void UpdateBadge(uint color)
-    {
-        var dot = Windows.UI.Color.FromArgb(255, (byte)(color >> 16), (byte)(color >> 8), (byte)color);
-        if (Badge.Fill is not SolidColorBrush brush || brush.Color != dot)
-            Badge.Fill = new SolidColorBrush(dot);
-    }
-
-    private void OpenMenu(object sender, RoutedEventArgs args) => ShowMenu();
-    private void ShowMenu() => _menu().ShowAt(MenuButton, new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight });
     private void CloseWindow(object sender, RoutedEventArgs args) => Close();
 }
 
