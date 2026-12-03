@@ -126,10 +126,12 @@ internal sealed partial class TrayControlWindow : IAsyncDisposable
                 _closeRequested.TrySetResult();
                 return 0;
             case AutomaticUpdateReady:
-                return !CloseRequested.IsCompleted && _tryIdleRestart((int)wParam, PostClose) ? 1 : 0;
+                return TryAcceptIdleRestart((int)wParam) ? 1 : 0;
         }
         return ShellWindowProc(hwnd, message, wParam, lParam);
     }
+
+    private bool TryAcceptIdleRestart(int updaterPid) => !CloseRequested.IsCompleted && _tryIdleRestart(updaterPid, PostClose);
 
     private nint ShellWindowProc(nint hwnd, uint message, nint wParam, nint lParam)
     {
