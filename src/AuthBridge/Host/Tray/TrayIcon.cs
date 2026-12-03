@@ -29,26 +29,23 @@ internal sealed class TrayIcon(Thread thread, TrayControlWindow window) : IDispo
         return new TrayIcon(thread, ready.Task.GetAwaiter().GetResult());
     }
 
-    private static void Launch(Func<TraySession> create, TaskCompletionSource<TrayControlWindow> ready)
+    private static async void Launch(Func<TraySession> create, TaskCompletionSource<TrayControlWindow> ready)
     {
-        TraySession? session = null;
-        void Stop()
-        {
-            session?.Dispose();
-            Application.Current.Exit();
-        }
         try
         {
-            session = create();
-            session.Control.CloseRequested += Stop;
+            await using var session = create();
             session.Start();
             ready.SetResult(session.Control);
+            await session.Control.CloseRequested;
         }
         catch (Exception e)
         {
-            Log.Error(e, "could not initialize the tray");
+            Log.Error(e, "tray session failed");
             ready.TrySetException(e);
-            Stop();
+        }
+        finally
+        {
+            Application.Current.Exit();
         }
     }
 

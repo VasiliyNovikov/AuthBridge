@@ -9,8 +9,9 @@ on Linux x64 and Arm64 and on Windows x64:
   application's response. They simulate tunnel drops to verify the callback is not replayed. Linux tests also run
   shell setup and upload commands through `sh`.
 - **Windows tray tests** share one WinUI STA dispatcher. They check the status rows, empty state and themed
-  backgrounds, open the tray flyout in dark and light, invoke menu update actions (including stale offers), and send
-  real stop and idle-update messages to the test tray. They do not install or stop the user's helper.
+  backgrounds, open the animated flyout in dark and light, and check shutdown both with an open menu and
+  with a replacement requested during dismissal. They also invoke menu update actions (including stale
+  offers) and send real stop and idle-update messages to the test tray. They do not install or stop the user's helper.
 
 CI runs two additional kinds of tests:
 

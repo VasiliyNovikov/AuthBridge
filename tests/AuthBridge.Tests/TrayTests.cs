@@ -178,20 +178,40 @@ public sealed class TrayTests
     });
 
     [TestMethod]
-    [DataRow(ElementTheme.Dark)]
-    [DataRow(ElementTheme.Light)]
-    public Task NotificationAreaFlyoutUsesItsHostsTheme(ElementTheme theme) => OnUI(async () =>
+    [DataRow(ElementTheme.Dark, false)]
+    [DataRow(ElementTheme.Light, true)]
+    public Task ThemedFlyoutFinishesClosingBeforeItsHostExits(ElementTheme theme, bool alreadyDismissing) => OnUI(async () =>
     {
-        using var control = new TrayControlWindow((_, _) => false, theme, "AuthBridgeTest");
-        var flyout = new MenuFlyout();
-        var item = new MenuFlyoutItem { Text = "Theme preview" };
-        flyout.Items.Add(item);
-        var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        flyout.Opened += (_, _) => opened.SetResult();
-        control.ShowMenu(flyout, new Windows.Graphics.PointInt32(50, 50));
-        await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.AreEqual(theme, item.ActualTheme);
-        Assert.IsFalse(TrayControlWindow.RequestExit(Environment.ProcessId)); // Only the helper uses the control caption.
+        var control = new TrayControlWindow((_, _) => false, theme, "AuthBridgeTest");
+        var closedWithHost = false;
+        var openedDuringShutdown = false;
+        var point = new Windows.Graphics.PointInt32(50, 50);
+        var replacement = Task.CompletedTask;
+        await using (control)
+        {
+            var flyout = new MenuFlyout();
+            var item = new MenuFlyoutItem { Text = "Theme preview" };
+            flyout.Items.Add(item);
+            var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            flyout.Opened += (_, _) => opened.SetResult();
+            flyout.Closed += (_, _) => closedWithHost = control.Handle != 0;
+            await control.ShowMenuAsync(flyout, point);
+            await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(theme, item.ActualTheme);
+            Assert.IsTrue(flyout.AreOpenCloseAnimationsEnabled);
+            Assert.IsFalse(TrayControlWindow.RequestExit(Environment.ProcessId)); // Only the helper uses the control caption.
+            if (alreadyDismissing)
+            {
+                flyout.Hide();
+                var next = new MenuFlyout { Items = { new MenuFlyoutItem { Text = "Replacement" } } };
+                next.Opening += (_, _) => openedDuringShutdown = control.CloseRequested.IsCompleted;
+                replacement = control.ShowMenuAsync(next, point);
+            }
+        }
+        await replacement;
+        Assert.IsTrue(closedWithHost);
+        Assert.IsFalse(openedDuringShutdown);
+        Assert.AreEqual(nint.Zero, control.Handle);
     });
 
     [TestMethod]
@@ -205,17 +225,15 @@ public sealed class TrayTests
         var releases = await OfferUpdateAsync();
         await using var helper = StartHelper();
         using var updates = new TrayUpdater(settings, releases, helper, _ => Process.GetCurrentProcess());
-        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var tray = new TraySession(helper.Port, helper.GetStatus, updates);
-        tray.Control.CloseRequested += stopped.SetResult;
+        await using var tray = new TraySession(helper.Port, helper.GetStatus, updates);
         tray.Start();
         Assert.AreEqual(automatic, TrayControlWindow.RequestIdleExit(Environment.ProcessId));
         if (!automatic)
         {
-            Assert.IsFalse(stopped.Task.IsCompleted);
+            Assert.IsFalse(tray.Control.CloseRequested.IsCompleted);
             Assert.IsTrue(TrayControlWindow.RequestExit(Environment.ProcessId));
         }
-        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await tray.Control.CloseRequested.WaitAsync(TimeSpan.FromSeconds(5));
     });
 #endif
 

@@ -6,7 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace AuthBridge.Host;
 
-internal sealed class TraySession : IDisposable
+internal sealed class TraySession : IAsyncDisposable
 {
     private readonly int _port;
     private readonly Func<PingResult> _getStatus;
@@ -27,7 +27,7 @@ internal sealed class TraySession : IDisposable
         Control = new TrayControlWindow(updates.TryRequestIdleRestart, theme, name);
         _icon = new StatusIcon(Control.Handle, name);
         Control.ExplorerRestarted += _icon.Restore;
-        Control.MenuRequested += point => Control.ShowMenu(CreateMenu(), point);
+        Control.MenuRequested += async point => await Control.ShowMenuAsync(CreateMenu(), point);
         _timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _timer.Interval = TimeSpan.FromSeconds(2);
         _timer.Tick += (_, _) => Refresh();
@@ -83,13 +83,13 @@ internal sealed class TraySession : IDisposable
             _icon.Notify("No log is available for this session.");
     }
 
-    public void Dispose()
+    public ValueTask DisposeAsync()
     {
         _closed = true;
         _timer.Stop();
         _status?.Close();
         _about?.Close();
         _icon.Dispose();
-        Control.Dispose();
+        return Control.DisposeAsync();
     }
 }

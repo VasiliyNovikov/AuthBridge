@@ -11,7 +11,7 @@ namespace AuthBridge.Host;
 
 /// <summary>The hidden top-level window receives shell callbacks, stop and idle-update messages.
 /// A one-pixel client area gives the WinUI menu a XamlRoot at the notification icon.</summary>
-internal sealed partial class TrayControlWindow : IDisposable
+internal sealed partial class TrayControlWindow : IAsyncDisposable
 {
     internal const string HelperName = "AuthBridge";
     private const int CloseMessage = 0x0010, AutomaticUpdateReady = 0x8002;
@@ -22,8 +22,10 @@ internal sealed partial class TrayControlWindow : IDisposable
     private readonly Grid _anchor = new();
     private readonly SubclassProc _callback;
     private readonly Func<int, Func<bool>, bool> _tryIdleRestart;
+    private readonly TaskCompletionSource _closeRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private nint _handle;
     private MenuFlyout? _menu;
+    private Task _menuClosed = Task.CompletedTask;
 
     public TrayControlWindow(Func<int, Func<bool>, bool> tryIdleRestart, ElementTheme theme, string name)
     {
@@ -44,7 +46,7 @@ internal sealed partial class TrayControlWindow : IDisposable
     }
 
     public nint Handle => _handle;
-    public event Action? CloseRequested;
+    public Task CloseRequested => _closeRequested.Task;
     public event Action? ExplorerRestarted;
     public event Action<PointInt32>? MenuRequested;
 
@@ -54,20 +56,16 @@ internal sealed partial class TrayControlWindow : IDisposable
             _menu?.Hide();
     }
 
-    public void ShowMenu(MenuFlyout menu, PointInt32 point)
+    public async Task ShowMenuAsync(MenuFlyout menu, PointInt32 point)
     {
-        _menu?.Hide();
-        _menu = menu;
-        // The helper may be stopped while this out-of-window popup is still closing.
-        menu.AreOpenCloseAnimationsEnabled = false;
+        if (CloseRequested.IsCompleted)
+            return;
+        ReplaceMenu(menu);
+        // WinUI can queue ShowAt behind a closing flyout; Hide cannot cancel a queued ShowAt.
+        await _menuClosed;
+        if (!IsRequested(menu))
+            return;
         menu.ShouldConstrainToRootBounds = false;
-        menu.Closed += (_, _) =>
-        {
-            if (_menu != menu)
-                return;
-            _menu = null;
-            _window.AppWindow.Hide();
-        };
         _window.AppWindow.MoveAndResize(new RectInt32(point.X, point.Y, 1, 1));
         _window.AppWindow.Show();
         _window.Activate();
@@ -80,15 +78,42 @@ internal sealed partial class TrayControlWindow : IDisposable
         void Loaded(object sender, RoutedEventArgs args)
         {
             _anchor.Loaded -= Loaded;
-            if (_menu == menu)
-                ShowAtAnchor(menu);
+            ShowAtAnchor(menu);
         }
     }
 
+    private void ReplaceMenu(MenuFlyout? next)
+    {
+        var previous = _menu;
+        _menu = next;
+        if (previous is { IsOpen: true })
+            previous.Hide();
+    }
+
+    private bool IsRequested(MenuFlyout menu) => _menu == menu && !CloseRequested.IsCompleted;
+
     private void ShowAtAnchor(MenuFlyout menu)
     {
+        if (!IsRequested(menu))
+            return;
         menu.XamlRoot = _anchor.XamlRoot;
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        menu.Opened += (_, _) =>
+        {
+            if (!IsRequested(menu))
+                menu.Hide();
+        };
+        menu.Closed += (_, _) =>
+        {
+            if (_menu == menu)
+            {
+                _menu = null;
+                _window.AppWindow.Hide();
+            }
+            closed.TrySetResult();
+        };
         menu.ShowAt(_anchor, new FlyoutShowOptions { Position = new Windows.Foundation.Point(0, 0) });
+        _menuClosed = closed.Task;
     }
 
     public bool PostClose() => PostClose(Volatile.Read(ref _handle));
@@ -98,10 +123,10 @@ internal sealed partial class TrayControlWindow : IDisposable
         switch (message)
         {
             case CloseMessage:
-                _window.DispatcherQueue.TryEnqueue(() => CloseRequested?.Invoke());
+                _closeRequested.TrySetResult();
                 return 0;
             case AutomaticUpdateReady:
-                return _tryIdleRestart((int)wParam, PostClose) ? 1 : 0;
+                return !CloseRequested.IsCompleted && _tryIdleRestart((int)wParam, PostClose) ? 1 : 0;
         }
         return ShellWindowProc(hwnd, message, wParam, lParam);
     }
@@ -120,15 +145,19 @@ internal sealed partial class TrayControlWindow : IDisposable
         return DefSubclassProc(hwnd, message, wParam, lParam);
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
+        _closeRequested.TrySetResult();
+        MenuRequested = null;
+        ExplorerRestarted = null;
+        ReplaceMenu(null);
+        await _menuClosed;
         var handle = Interlocked.Exchange(ref _handle, 0);
-        CloseRequested = null; // Another WM_CLOSE may already have queued a dispatcher callback.
-        RemoveWindowSubclass(handle, _callback, 1);
-        var menu = _menu;
-        _menu = null;
-        menu?.Hide();
-        _window.Close();
+        if (handle != 0)
+        {
+            RemoveWindowSubclass(handle, _callback, 1);
+            _window.Close();
+        }
     }
 
     public static bool RequestExit(int processId) => Request(processId, PostClose);

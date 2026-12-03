@@ -121,8 +121,10 @@ sign-in secrets. URL logging strips the query and fragment; only selected, bound
   network requests. The menu is available only from the notification-area icon. A separate
   [control window](src/AuthBridge/Host/Tray/TrayControlWindow.cs) anchors the flyout,
   re-registers the icon when Explorer restarts, and receives PID-addressed stop and idle-update requests even
-  without Explorer or with another window open. The fake-data [developer preview](eng/TrayDemo.cs) is a separate
-  build entry point, not part of the shipped CLI.
+  without Explorer or with another window open. The flyout uses WinUI's default animations. A second tray
+  click waits for the previous flyout's `Closed` event before showing its replacement. Shutdown drops pending
+  menu requests and keeps the control window and dispatcher alive until the displayed flyout closes. The fake-data
+  [developer preview](eng/TrayDemo.cs) is a separate build entry point, not part of the shipped CLI.
 - **Linux:** The client is installed at `~/.local/bin/authbridge`. It locates `~/.authbridge` using the account's
   home directory rather than a caller's `$HOME`. This directory holds tunnel sockets, the client install lock,
   and `client.log`. Relay sessions, pending replies, and one-use browser links live in memory, not in either
