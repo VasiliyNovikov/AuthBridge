@@ -1,7 +1,9 @@
 # Testing
 
 Run `dotnet test` from the repository root. [CI](.github/workflows/build.yml) runs the [MSTest suite](tests/AuthBridge.Tests)
-on Linux x64 and Arm64 and on Windows x64:
+on Linux x64 and Arm64 and on Windows x64. The suite references both apps. On Linux, the Windows project builds
+its non-UI helper code as a non-publishable library: the relay tests still run both sides of the protocol in
+one process, without adding any Windows code to the shipped client.
 
 - **Unit tests** check CLI argument handling, including each platform's agent help without running command handlers.
   They also cover OAuth redirects and cancellation, helper selection, and update decisions.
@@ -16,10 +18,10 @@ on Linux x64 and Arm64 and on Windows x64:
 
 CI runs two additional kinds of tests:
 
-- **Mutation tests (Linux x64):** Stryker changes selected source files and reruns tests tagged `Mutation` to
+- **Mutation tests (Linux x64):** Stryker changes selected common and Linux source files and reruns tests tagged `Mutation` to
   check whether they catch those changes.
-- **Package smoke tests (x64 and Arm64):** Linux runs the published client with `--version`. Windows checks the
-  executable version and command list, installs and reinstalls the helper, and verifies logon and PATH registration.
+- **Package smoke tests (x64 and Arm64):** Both platforms check the version and that `--help` lists their own
+  commands. Windows also installs and reinstalls the helper and verifies logon and PATH registration.
   It invokes **About** and **Status** through the installed `authbridgew.exe` tray menu and checks their XAML
   content, including that Status has no duplicate tray menu, before verifying graceful shutdown.
 
@@ -57,7 +59,7 @@ of 25. See [AGENTS.md](AGENTS.md#crap-baseline) for the formula and report locat
 
 ## Manual checks
 
-**Interactive Windows preview (source checkout only):** Run `dotnet run --project src\AuthBridge -c TrayPreview -- --theme Dark`.
+**Interactive Windows preview (source checkout only):** Run `dotnet run --project src\AuthBridge.Windows -c TrayPreview -- --theme Dark`.
 Only this non-publishable configuration compiles the preview entry point and fake data. Status opens
 with sample connections. Right-click **AuthBridge Demo** in the notification area (possibly under hidden icons)
 to open the tray menu. Try **About**, **Auto-update**, or a simulated update.

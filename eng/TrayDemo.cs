@@ -15,7 +15,7 @@ internal sealed class TrayDemo : ITrayUpdates
         var theme = new Option<ElementTheme>("--theme") { Description = "Preview Default (Windows), Dark, or Light." };
         var command = new RootCommand("Preview the Windows tray with sample connections and simulated updates.") { theme };
         command.SetAction((result, _) => RunAsync(result.GetValue(theme)));
-        return Program.RunAsync(() => Cli.InvokeAsync(command, args));
+        return Cli.RunAsync(() => Cli.InvokeAsync(command, args));
     }
 
     private static async Task<int> RunAsync(ElementTheme theme)

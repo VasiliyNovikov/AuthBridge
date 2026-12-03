@@ -64,19 +64,17 @@ jobs:
           global-json-file: global.json
       - run: dotnet tool restore
       - name: Run mutation tests
-        working-directory: tests/AuthBridge.Tests
         run: dotnet stryker
       - name: Verify the HTML mutation report
-        working-directory: tests/AuthBridge.Tests
         run: test -s StrykerOutput/*/reports/mutation-report.html
       - name: Check killed mutants per target and the overall mutation score against its baseline
-        run: dotnet check-mutation-score.cs tests/AuthBridge.Tests/StrykerOutput/*/reports/mutation-report.json
+        run: dotnet check-mutation-score.cs StrykerOutput/*/reports/mutation-report.json
       - name: Upload mutation reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: mutation-reports
-          path: tests/AuthBridge.Tests/StrykerOutput/*/reports/
+          path: StrykerOutput/*/reports/
           if-no-files-found: error
 
   package:
@@ -118,7 +116,10 @@ jobs:
         with:
           name: packages
       - if: runner.os == 'Linux'
-        run: chmod +x ${{ matrix.package }} && ./${{ matrix.package }} --version
+        run: |
+          chmod +x ${{ matrix.package }}
+          ./${{ matrix.package }} --version
+          ./${{ matrix.package }} --help | grep -F -- --setup-shell
       - if: runner.os == 'Windows'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -127,7 +128,9 @@ jobs:
           if ((Get-Item ./package/authbridge.exe).VersionInfo.ProductVersion -ne $version) {
             throw "Windows version resource does not match $version"
           }
-          if (./package/authbridge.exe --help | Select-String '^\s+demo(?:\s|$)') { throw 'The preview must not ship as a command' }
+          $help = ./package/authbridge.exe --help
+          if (-not ($help -match '^\s+install-remote\s')) { throw 'Missing Windows helper commands' }
+          if ($help -match '^\s+demo(?:\s|$)') { throw 'The preview must not ship as a command' }
           ./package/authbridge.exe install
           Start-Sleep 5
           $folder = "$env:LOCALAPPDATA\Programs\AuthBridge"

@@ -15,13 +15,13 @@ if (baselineDetected <= 0 || baselineDetected > baselineValid)
     throw new InvalidDataException("The mutation baseline must have 0 < detected <= valid.");
 
 using var report = JsonDocument.Parse(File.ReadAllBytes(reportPath));
-// The leading slash makes a target such as Common/Http.cs match whole path segments only.
+// Match only whole path segments in the solution report.
 var files = report.RootElement.GetProperty("files").EnumerateObject().Select(file => (
     Path: "/" + file.Name.Replace('\\', '/'),
     Statuses: file.Value.GetProperty("mutants").EnumerateArray().Select(mutant => mutant.GetProperty("status").GetString()).ToArray())).ToArray();
 
 // Each file that Stryker mutates needs at least one killed mutant, whatever the overall score.
-using var config = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Repository.Root, "tests", "AuthBridge.Tests", "stryker-config.json")));
+using var config = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Repository.Root, "stryker-config.json")));
 var passed = true;
 foreach (var target in config.RootElement.GetProperty("stryker-config").GetProperty("mutate").EnumerateArray().Select(target => target.GetString()))
 {

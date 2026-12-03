@@ -12,7 +12,7 @@ if (minTokens <= 0)
     throw new InvalidDataException("The clone size threshold must be positive.");
 var output = Repository.Artifact("duplication", "report.json");
 
-// All C# in the repository as the Windows build sees it, which leaves out only the Linux branch of Program.Main.
+// Include WinUI test code as well as both application entry points.
 string[] ignoredDirectories = ["bin", "obj", "artifacts", "StrykerOutput"];
 var parse = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview).WithPreprocessorSymbols("WINDOWS");
 var files = Directory.EnumerateFiles(Repository.Root, "*.cs", SearchOption.AllDirectories)

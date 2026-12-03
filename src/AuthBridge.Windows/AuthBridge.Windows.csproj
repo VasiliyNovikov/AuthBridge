@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\eng\Windows.props" />
+  <Import Project="..\App.props" Condition="'$(TargetFramework)' == '$(WindowsTargetFramework)'" />
+
+  <PropertyGroup>
+    <AssemblyName>authbridge</AssemblyName>
+    <RootNamespace>AuthBridge</RootNamespace>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == '$(WindowsTargetFramework)'">
+    <UseWinUI>true</UseWinUI>
+    <ApplicationIcon>AuthBridge.ico</ApplicationIcon>
+    <ApplicationManifest>Tray\app.manifest</ApplicationManifest>
+    <!-- Both authbridge.exe and its windowless copy must find the same XAML resource index. -->
+    <ProjectPriFileName>resources.pri</ProjectPriFileName>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <!-- WinUI requires full extraction of an unpackaged single-file app, including its PRI and XAML. -->
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);NETSDK1244</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UseWinUI)' == 'true'">
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" />
+    <PackageReference Include="System.Drawing.Common" />
+    <Content Include="AuthBridge.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Linux integration tests reference the real helper and tunnel code without building or shipping WinUI. -->
+  <PropertyGroup Condition="'$(UseWinUI)' != 'true'">
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(UseWinUI)' != 'true'">
+    <Compile Remove="Program.cs;Tray\**\*.cs;HelperHost.cs;HostCommands.cs;UserRegistration.cs" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(UseWinUI)' == 'true' And '$(Configuration)' == 'TrayPreview'">
+    <StartupObject>AuthBridge.Host.TrayDemo</StartupObject>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(StartupObject)' == 'AuthBridge.Host.TrayDemo'">
+    <Compile Include="..\..\eng\TrayDemo.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AuthBridge.Common\AuthBridge.Common.csproj" />
+  </ItemGroup>
+</Project>

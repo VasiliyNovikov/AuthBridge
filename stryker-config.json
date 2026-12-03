@@ -1,0 +1,17 @@
+{
+  "stryker-config": {
+    "solution": "AuthBridge.slnx",
+    "test-runner": "mtp",
+    "mutate": [
+      "OAuth.cs",
+      "Http.cs",
+      "AppVersion.cs",
+      "PosixShell.cs",
+      "Bridge.cs",
+      "Relay.cs"
+    ],
+    "test-case-filter": "TestCategory=Mutation",
+    "concurrency": 8,
+    "reporters": ["html", "json"]
+  }
+}

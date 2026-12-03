@@ -8,15 +8,18 @@ the authorization code, and manages its credentials. AuthBridge does not synchro
 
 ## Processes and connections
 
-[Program.cs](src/AuthBridge/Program.cs) selects the Windows or Linux commands of the same .NET project.
+The [Windows helper](src/AuthBridge.Windows/Program.cs) and [Linux client](src/AuthBridge.Linux/Program.cs)
+are separate executables, both installed as `authbridge`. Each references [AuthBridge.Common](src/AuthBridge.Common)
+for the wire protocol, HTTP, and shared CLI behavior; neither references the other app. Each entry point wires
+its own command handlers, and the platform supplies the account home used for state and logging.
 There is a long-running helper on Windows, but no AuthBridge daemon on Linux.
 
 | Process | Responsibility |
 | --- | --- |
-| Windows helper (`authbridgew.exe serve` at logon) | [HelperHost](src/AuthBridge/Host/HelperHost.cs) owns the control server, tray, configuration reload, and configured tunnels. [Helper](src/AuthBridge/Host/Helper.cs) opens URLs and owns the active relay sessions. |
-| Windows OpenSSH client | [Tunnel](src/AuthBridge/Host/Tunnel.cs) supervises one long-lived SSH connection per target. Each connection creates a fresh reverse-forwarded Unix socket on Linux. |
-| Linux browser command (`authbridge` via `BROWSER`) | [Bridge](src/AuthBridge/Client/Bridge.cs) discovers helpers. [BrowserClient](src/AuthBridge/Client/BrowserClient.cs) submits the URL to the selected helper and starts a worker if it receives a session ID. |
-| Linux worker (`authbridge __relay`) | [Relay](src/AuthBridge/Client/Relay.cs) polls for browser requests, sends them to the application, and returns its responses. The application, not the worker, owns the Linux listening port. |
+| Windows helper (`authbridgew.exe serve` at logon) | [HelperHost](src/AuthBridge.Windows/HelperHost.cs) owns the control server, tray, configuration reload, and configured tunnels. [Helper](src/AuthBridge.Windows/Helper.cs) opens URLs and owns the active relay sessions. |
+| Windows OpenSSH client | [Tunnel](src/AuthBridge.Windows/Tunnel.cs) supervises one long-lived SSH connection per target. Each connection creates a fresh reverse-forwarded Unix socket on Linux. |
+| Linux browser command (`authbridge` via `BROWSER`) | [Bridge](src/AuthBridge.Linux/Bridge.cs) discovers helpers. [BrowserClient](src/AuthBridge.Linux/BrowserClient.cs) submits the URL to the selected helper and starts a worker if it receives a session ID. |
+| Linux worker (`authbridge __relay`) | [Relay](src/AuthBridge.Linux/Relay.cs) polls for browser requests, sends them to the application, and returns its responses. The application, not the worker, owns the Linux listening port. |
 
 **Windows initiates SSH; Linux initiates control requests.** Connecting to `~/.authbridge/bridge-*.sock` on Linux
 reaches the Windows helper at `127.0.0.1:28561` by default (`AUTHBRIDGE_PORT` overrides the port). This is the
@@ -66,16 +69,16 @@ serve a redirect. The worker forwards the method, path and query, end-to-end hea
 a proxy, share a cookie jar, or follow redirects. Each hop frames its own HTTP message; a form POST reaches the
 application, and a `Location` in the reply goes back to the browser.
 
-Shell setup selects `authbridge` only if `BROWSER` is unset or empty. The optional [GCM and NuGet wrappers](src/AuthBridge/Client/Wrappers.cs)
+Shell setup selects `authbridge` only if `BROWSER` is unset or empty. The optional [GCM and NuGet wrappers](src/AuthBridge.Linux/Wrappers.cs)
 can advertise a desktop display when a helper answers, then replace their own process with the real credential
 tool. They enable its existing browser flow rather than implementing a credential provider.
 
 ## Control protocol and trust boundary
 
-[ControlClient](src/AuthBridge/Common/ControlClient.cs) speaks HTTP/1.1 over the Unix socket or Windows loopback
-TCP. The `Json` context in [Protocol.cs](src/AuthBridge/Common/Protocol.cs) registers the wire messages. A `next`
+[ControlClient](src/AuthBridge.Common/ControlClient.cs) speaks HTTP/1.1 over the Unix socket or Windows loopback
+TCP. The `Json` context in [Protocol.cs](src/AuthBridge.Common/Protocol.cs) registers the wire messages. A `next`
 response wraps an `HttpRequest` in `PendingRequest`; the `reply` body is an `HttpResponse`. Both HTTP records and
-their shared `Header` type are defined in [Http.cs](src/AuthBridge/Common/Http.cs) and are part of the wire contract.
+their shared `Header` type are defined in [Http.cs](src/AuthBridge.Common/Http.cs) and are part of the wire contract.
 
 Control calls require `Host: authbridge` and `X-AuthBridge` equal to `Protocol.Version` (currently `2`).
 Bump `Protocol.Version` for incompatible wire changes, including changes to those HTTP records or their headers.
@@ -104,22 +107,22 @@ sign-in secrets. URL logging strips the query and fragment; only selected, bound
 | Event | Required behavior |
 | --- | --- |
 | No reachable helper, connection lost during open, or `409` (port unavailable or helper restarting) | If the URL supplies a relay port, `redirect_uri`, and `state`, a detached cancellation worker sends the waiting app `temporarily_unavailable` with the original state, as a query or form POST. Without that information, a disconnected client prints the URL for manual opening; a rejected open reports the error. A port conflict must not evict the existing sign-in. |
-| Tunnel drops during a relay | [RelaySession](src/AuthBridge/Host/RelaySession.cs) retains the outstanding request and returns the same ID on the next poll. If the worker already forwarded the callback to the app, it retries **the reply**, not the callback. A new SSH socket can recover the session within the retry and expiry limits; a helper restart cannot. |
+| Tunnel drops during a relay | [RelaySession](src/AuthBridge.Windows/RelaySession.cs) retains the outstanding request and returns the same ID on the next poll. If the worker already forwarded the callback to the app, it retries **the reply**, not the callback. A new SSH socket can recover the session within the retry and expiry limits; a helper restart cannot. |
 | Application stops listening | The worker allows an initial one-minute startup window. Once it has seen a listener, loss of that listener ends the relay. A callback that cannot reach the application gets a `502` response. |
 | Worker disappears or never answers | The helper expires sessions after two minutes without polling or thirty minutes of total age. A browser request waiting two minutes for its reply gets `504`. Normal worker exit requests session closure rather than waiting for expiry. |
 
 ## State, deployment, and updates
 
 - **Windows:** `%USERPROFILE%\.authbridge\config.json` stores named SSH targets, their remote socket directories,
-  the optional browser command, and the automatic-update preference. [HostConfig](src/AuthBridge/Host/HostConfig.cs)
+  the optional browser command, and the automatic-update preference. [HostConfig](src/AuthBridge.Windows/HostConfig.cs)
   serializes edits under a writer lock and replaces the file. The running helper retains the last valid settings
   on a malformed edit. `host.log` records helper activity; `update.log` records the latest tray update.
-- **Tray:** [TrayIcon](src/AuthBridge/Host/Tray/TrayIcon.cs) runs a WinUI 3 application on an STA dispatcher.
+- **Tray:** [TrayIcon](src/AuthBridge.Windows/Tray/TrayIcon.cs) runs a WinUI 3 application on an STA dispatcher.
   `Shell_NotifyIconW` publishes the badged icon and update notifications. The WinUI `MenuFlyout`, Status and About
-  windows use theme resources; the title bars follow the Windows app mode. [Status](src/AuthBridge/Host/Tray/StatusDialog.cs) reads the same in-process snapshot as `/v1/ping`
+  windows use theme resources; the title bars follow the Windows app mode. [Status](src/AuthBridge.Windows/Tray/StatusDialog.cs) reads the same in-process snapshot as `/v1/ping`
   on opening. While visible, it shows the snapshot used for the tray icon on each two-second tick; it makes no
   network requests. The menu is available only from the notification-area icon. A separate
-  [control window](src/AuthBridge/Host/Tray/TrayControlWindow.cs) anchors the flyout,
+  [control window](src/AuthBridge.Windows/Tray/TrayControlWindow.cs) anchors the flyout,
   re-registers the icon when Explorer restarts, and receives PID-addressed stop and idle-update requests even
   without Explorer or with another window open. The flyout uses WinUI's default animations. A second tray
   click waits for the previous flyout's `Closed` event before showing its replacement. Shutdown drops pending
@@ -135,7 +138,7 @@ sign-in secrets. URL logging strips the query and fragment; only selected, bound
   can find it. Resources extract on first use, but package files are located beside the executable. Each Windows
   package carries console and windowless copies of the same executable and both Linux clients. `install-remote` performs
   first installation. Each ready tunnel checks an existing client and upgrades it only if older; the check is
-  cancelled and awaited when that connection ends. [RemoteClient](src/AuthBridge/Host/RemoteClient.cs) verifies
+  cancelled and awaited when that connection ends. [RemoteClient](src/AuthBridge.Windows/RemoteClient.cs) verifies
   the staged upload's length and executable version, then compares installed versions and renames under a remote
   lock so competing helpers cannot downgrade the client.
 - **Helper replacement:** A manual tray check bypasses the polling interval or retry delay and shares any in-flight
@@ -143,7 +146,7 @@ sign-in secrets. URL logging strips the query and fragment; only selected, bound
   displayed offer before launching the updater. The updater stages the GitHub release before stopping the helper.
   Automatic installation is opt-in. After staging, the running helper must acknowledge the automatic updater's
   idle-close request while still opted in and free of relays. Accepting that request also blocks new relay registrations; a prior idle
-  ping is not sufficient. [InstalledPackage](src/AuthBridge/Host/InstalledPackage.cs) renames old files aside
+  ping is not sufficient. [InstalledPackage](src/AuthBridge.Windows/InstalledPackage.cs) renames old files aside
   before moving replacements into place because Windows can keep a running executable mapped.
 
 [RelayTests](tests/AuthBridge.Tests/RelayTests.cs) exercises the callback round trip and lost-reply behavior;

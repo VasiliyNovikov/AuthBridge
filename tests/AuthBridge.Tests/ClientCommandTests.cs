@@ -1,5 +1,10 @@
 using AuthBridge.Client;
 using AuthBridge.Common;
+#if WINDOWS
+using NativeProgram = AuthBridge.Host.Program;
+#else
+using NativeProgram = AuthBridge.Client.Program;
+#endif
 
 namespace AuthBridge.Tests;
 
@@ -34,7 +39,7 @@ public sealed class ClientCommandTests
     {
         using var output = new StringWriter();
         using var redirect = new ConsoleRedirect(output: output);
-        Assert.AreEqual(0, await Program.Main(["--version"]));
+        Assert.AreEqual(0, await NativeProgram.Main(["--version"]));
         Assert.AreEqual(AppVersion.Informational + Environment.NewLine, output.ToString());
     }
 

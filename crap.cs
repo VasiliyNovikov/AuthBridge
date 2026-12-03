@@ -20,7 +20,8 @@ var results = Directory.CreateTempSubdirectory("authbridge-crap-");
 try
 {
     var test = Repository.Dotnet("test", "--project", Path.Combine("tests", "AuthBridge.Tests", "AuthBridge.Tests.csproj"),
-        "-c", "Release", "--results-directory", results.FullName, "--coverlet", "--coverlet-include", "[authbridge]*",
+        "-c", "Release", "--results-directory", results.FullName, "--coverlet",
+        "--coverlet-include", "[authbridge]*", "--coverlet-include", "[AuthBridge.Common]*", "--coverlet-include", "[AuthBridge.Linux]*",
         "--coverlet-output-format", "cobertura");
     if (test != 0)
         return test;
@@ -33,7 +34,7 @@ finally
     results.Delete(recursive: true);
 }
 
-var analysis = Repository.Dotnet("tool", "run", "dotnet-crap", "--", "analyze", Path.Combine("src", "AuthBridge", "AuthBridge.csproj"),
+var analysis = Repository.Dotnet("tool", "run", "dotnet-crap", "--", "analyze", "src",
     "--coverage", coverage, "--threshold", threshold.ToString(CultureInfo.InvariantCulture), "--output", report);
 // Exit 1 means that some methods score above the threshold, which the gate reports below.
 if (analysis is not (0 or 1))
@@ -41,8 +42,13 @@ if (analysis is not (0 or 1))
 
 using var measured = JsonDocument.Parse(File.ReadAllBytes(report));
 var methods = measured.RootElement.GetProperty("methods").EnumerateArray().ToArray();
-if (!methods.Any(method => method.GetProperty("coverage").GetDouble() > 0))
-    throw new InvalidDataException("The report contains no covered AuthBridge methods; check the coverage collector.");
+foreach (var directory in Directory.EnumerateDirectories(Path.Combine(Repository.Root, "src"))
+    .Where(path => Directory.EnumerateFiles(path, "*.csproj").Any()))
+{
+    if (!methods.Any(method => method.GetProperty("coverage").GetDouble() > 0 &&
+        method.GetProperty("filePath").GetString()!.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
+        throw new InvalidDataException($"No covered methods in {directory}; check the coverage collector.");
+}
 // No method may score above the threshold.
 var crappy = methods.Where(method => method.GetProperty("crap").GetDouble() > threshold).ToArray();
 foreach (var method in crappy)

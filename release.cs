@@ -19,12 +19,12 @@ List<string> clients = [];
 foreach (var rid in new[] { "linux-x64", "linux-arm64" })
 {
     clients.Add(Path.Combine(artifacts, $"authbridge-{rid}"));
-    File.Copy(Path.Combine(Publish(rid), "authbridge"), clients[^1]);
+    File.Copy(Path.Combine(Publish("AuthBridge.Linux", rid), "AuthBridge.Linux"), clients[^1]);
 }
 
 foreach (var rid in new[] { "win-x64", "win-arm64" })
 {
-    var output = Publish(rid);
+    var output = Publish("AuthBridge.Windows", rid);
     // authbridgew.exe is the same program marked as a GUI app (PE subsystem 2), so the helper runs without a console window.
     var exe = File.ReadAllBytes(Path.Combine(output, "authbridge.exe"));
     exe[BitConverter.ToInt32(exe, 0x3C) + 0x5C] = 2;
@@ -35,10 +35,10 @@ foreach (var rid in new[] { "win-x64", "win-arm64" })
 }
 Directory.Delete(staging, recursive: true);
 
-string Publish(string rid)
+string Publish(string project, string rid)
 {
     var output = Path.Combine(staging, rid);
-    if (Repository.Dotnet("publish", "src/AuthBridge", "-c", "Release", "-r", rid, "-o", output, $"-p:Version={version}") != 0)
+    if (Repository.Dotnet("publish", Path.Combine("src", project), "-c", "Release", "-r", rid, "-o", output, $"-p:Version={version}") != 0)
         throw new InvalidOperationException($"Publishing {rid} failed.");
     return output;
 }

@@ -24,7 +24,7 @@ Linux Release suite and CI's coverage gate; a Windows test run is not a substitu
 
 Warnings are errors, including trimming warnings. CI (`.github/workflows/build.yml`) runs unit tests on x64 and Arm64
 Linux and x64 Windows, and builds all packages on Windows with `release.cs` (the WinUI XAML compiler needs Windows). Each package runs on its native architecture:
-the Linux clients print their version, and the Windows runners check the executable's version resource, install the helper,
+both apps print their version and platform-specific help, and the Windows runners check the executable's version resource, install the helper,
 repeat installation in place, verify its logon command and user PATH entry, and stop it. For a `vX.Y.Z` tag, CI
 publishes those same packages as a GitHub release.
 
@@ -37,7 +37,7 @@ that runs the script, so that they use the SDK from `global.json`.
 ### CRAP baseline
 
 The Ubuntu 24.04 x64 test job runs `dotnet crap.cs` instead of running the tests twice. The script restores the
-repo-local Crap4DotNet tool and analyzes `src/AuthBridge` (not tests, build scripts, `bin`, or `obj`) using Cobertura
+repo-local Crap4DotNet tool and analyzes all three projects under `src` (not tests, build scripts, `bin`, or `obj`) using Cobertura
 coverage from Coverlet's MTP extension. Crap4DotNet prefers branch coverage and falls back to line coverage when
 branch data is unavailable. Compiler changes such as runtime async can therefore change the measured scores without
 changing source complexity. The `crap-analysis` CI artifact and local `artifacts/crap/` directory contain `report.json`
@@ -69,14 +69,14 @@ suggests roughly 5–6, already looser than 4. On Microsoft's [0–100 maintaina
 green starts at 20. The same guide defines both line counts but sets no numerical cutoff: use them alongside
 complexity, not as a reason to remove whitespace or comments.
 
-`src/AuthBridge/.globalconfig` enables the four SDK analyzers for the production project. MSBuild writes their
+`src/.globalconfig` enables the four SDK analyzers for all production projects. `src/Directory.Build.targets` writes their
 limits to `CodeMetricsConfig.txt` under `obj` and passes it to the compiler as an additional file. Do not edit that
 generated file. A diagnostic over a ceiling or below the floor fails the build because warnings are errors. The
 project-wide config also enables CA1509 so malformed analyzer thresholds fail the build rather than disabling the
 checks. The test project and build scripts do not opt in. An ordinary build does not run the reporting script.
 
 The Windows x64 job runs `dotnet coupling.cs` to check all six [Roslyn metrics](https://learn.microsoft.com/visualstudio/code-quality/code-metrics-values)
-in one Release compilation of the Windows target (including all client sources) and produce the report. The build
+across the common, Linux, and Windows Release compilations and produce one report. The build
 and report share thresholds, but the SDK does not diagnose generated source and CA1501 excludes `System` namespaces
 from the inheritance chain. The report retains
 the full depth and counts generated members of partial types (notably the `Json` serialization context).
@@ -92,8 +92,8 @@ from `observed.json` into `code-metrics-baseline.props` in a reviewed change. CI
 ### Duplicated code
 
 The Ubuntu x64 job also runs `dotnet duplication.cs`. It lexes all C# in the repository with Roslyn, including the
-tests and these scripts but not `bin`, `obj`, `artifacts` or `StrykerOutput`. `WINDOWS` is defined, as in the Windows
-build, so only the Linux branch of `Program.Main` is left out. Using directives are ignored.
+tests and these scripts but not `bin`, `obj`, `artifacts` or `StrykerOutput`. `WINDOWS` is defined so the WinUI
+tests are included along with both applications. Using directives are ignored.
 
 A clone is a sequence of at least `minCloneTokens` (25) tokens, about two lines of code, that appears more than once.
 Whitespace, comments and line breaks cannot hide a copy, but different names or literals make code distinct. Matches
@@ -105,8 +105,8 @@ lines of every copy. Replace a reported copy with a shared helper or a local fun
 
 ### Mutation testing
 
-From `tests/AuthBridge.Tests`, run `dotnet tool restore` and `dotnet stryker`. `stryker-config.json` lists individual
-source files relative to `src/AuthBridge`. The Microsoft.Testing.Platform runner selects tests marked
+From the repository root, run `dotnet tool restore` and `dotnet stryker`. `stryker-config.json` selects the solution
+and lists the common and Linux source files to mutate. The Microsoft.Testing.Platform runner selects tests marked
 `[TestCategory("Mutation")]`. Open `StrykerOutput/<run>/reports/mutation-report.html` to see which changes the
 tests missed; the JSON report is in the same directory. To reproduce the POSIX quoting result, run on Linux:
 the test passes the quoted path through a real `sh` and is skipped on other platforms.
@@ -127,7 +127,7 @@ The `mutation` job in `build.yml` runs on Ubuntu 24.04 x64 for pull requests, pu
 It uploads both reports as `mutation-reports`. A missing report, a target with no killed mutants, or an **overall
 mutation score** below the `detectedMutants / validMutants` baseline fails the build and blocks tagged releases.
 There are no per-file score floors. From the repo root, `dotnet check-mutation-score.cs <mutation-report.json>` applies
-both report checks. Use a report from Linux: elsewhere `Common/PosixShell.cs` has no killed mutants.
+both report checks. Use a report from Linux: elsewhere `PosixShell.cs` has no killed mutants.
 
 The gate compares the exact fraction of detected mutants (killed or timed out) among valid mutants (detected,
 survived, or not covered); the displayed percentages are rounded only for readability. We enforce 80/100,
@@ -137,17 +137,19 @@ To raise the floor, update both counts in a reviewed change using repeatable Lin
 
 ## Layout
 
-One executable, `authbridge`; `Program.cs` runs the Windows or the Linux commands depending on the OS.
+Two platform executables, both installed as `authbridge`, share a .NET library. Each app has its own entry point
+and references only `AuthBridge.Common`. Their managed assemblies have distinct names so the in-process relay
+tests can load both; `release.cs` gives the Linux client its distribution name.
 
-- `src/AuthBridge/Host/`: `HostCommands` handles the Windows CLI; `HelperHost` runs the control API (`Helper`),
+- `src/AuthBridge.Windows/`: `HostCommands` handles the Windows CLI; `HelperHost` runs the control API (`Helper`),
   loopback relay sessions (`RelaySession`), reverse SSH tunnels (`Tunnel`), and notification area icon (`TrayIcon`).
   `AboutDialog` owns its dialog resources, `RemoteClient` manages the client on a remote machine, `GitHubReleases`
   fetches releases, and `InstalledPackage` replaces the local files.
-- `src/AuthBridge/Client/`: the Linux commands (`ClientCommands`), browser requests and background worker handoff
+- `src/AuthBridge.Linux/`: the Linux commands (`ClientCommands`), browser requests and background worker handoff
   (`BrowserClient`), tunnel socket discovery (`Bridge`), forwarding to the waiting application (`Relay`), and the
   shell, Git Credential Manager and NuGet setup and wrappers.
-- `src/AuthBridge/Common/`: minimal HTTP/1.1 server and messages, control API protocol and client, OAuth URL helpers,
-  release version information (`AppVersion`), logging and paths.
+- `src/AuthBridge.Common/`: minimal HTTP/1.1 server and messages, control API protocol and client, OAuth URL helpers,
+  release version information (`AppVersion`), shared CLI behavior, logging and state directory handling.
 - `tests/AuthBridge.Tests/`: a few focused tests, including an in-process relay round trip (`RelayTests`). Reuse the
   setup in `TestSupport.cs`: temporary directories, loopback servers, helpers, settings, update offers and console
   redirection.
@@ -163,8 +165,8 @@ One executable, `authbridge`; `Program.cs` runs the Windows or the Linux command
 - Apply SOLID principles pragmatically: give each component a clear responsibility and make its dependencies explicit.
   Add an interface or layer only when it makes a concrete change easier to implement or test.
 - Use System.CommandLine for the CLI and WinUI 3 for the Windows tray UI; otherwise use only the base class library.
-  Register wire types in the source-generated `Json` context in `Common/Protocol.cs`; on-disk Windows settings use
-  `HostConfigJson` in `Host/HostConfig.cs`.
+  Register wire types in the source-generated `Json` context in `src/AuthBridge.Common/Protocol.cs`; on-disk Windows
+  settings use `HostConfigJson` in `src/AuthBridge.Windows/HostConfig.cs`.
 - Package versions, including those of the file-based apps, live only in `Directory.Packages.props` (central package
   management): `PackageReference` items and `#:package` directives name a package without a version. `global.json`
   pins the SDK and MSTest.Sdk, and `dotnet-tools.json` the CRAP and Stryker tools.

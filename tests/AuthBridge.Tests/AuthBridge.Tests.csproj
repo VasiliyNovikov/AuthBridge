@@ -1,5 +1,11 @@
 <Project Sdk="MSTest.Sdk">
 
+  <Import Project="..\..\eng\Windows.props" />
+
+  <PropertyGroup>
+    <!-- The test host loads the apps as assemblies; it never launches their apphosts from its output directory. -->
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(TargetFramework)' == '$(WindowsTargetFramework)'">
     <!-- The referenced executable initializes WinRT. This test host is neither trimmed nor AOT-compiled. -->
     <WindowsAppSdkUndockedRegFreeWinRTInitialize>false</WindowsAppSdkUndockedRegFreeWinRTInitialize>
@@ -8,9 +14,11 @@
 
   <ItemGroup>
     <PackageReference Include="coverlet.MTP" PrivateAssets="all" />
-    <ProjectReference Include="..\..\src\AuthBridge\AuthBridge.csproj">
-      <!-- MSBuild probes references without the publish RID. Cross-target tests need the same platform as the app. -->
-      <SetTargetFramework Condition="'$(RuntimeIdentifier)' != ''">TargetFramework=$(TargetFramework)</SetTargetFramework>
+    <ProjectReference Include="..\..\src\AuthBridge.Common\AuthBridge.Common.csproj" />
+    <ProjectReference Include="..\..\src\AuthBridge.Linux\AuthBridge.Linux.csproj" />
+    <ProjectReference Include="..\..\src\AuthBridge.Windows\AuthBridge.Windows.csproj">
+      <!-- MSBuild probes without the RID. A Linux cross-build on Windows needs the portable helper. -->
+      <SetTargetFramework Condition="$(RuntimeIdentifier.StartsWith('linux-')) And $([MSBuild]::IsOSPlatform('Windows'))">TargetFramework=$(TargetFramework)</SetTargetFramework>
     </ProjectReference>
   </ItemGroup>
 

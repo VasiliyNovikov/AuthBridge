@@ -5,6 +5,7 @@
   </Folder>
   <Folder Name="/eng/">
     <File Path="eng/Repository.cs" />
+    <File Path="eng/Windows.props" />
   </Folder>
   <Folder Name="/.sln/">
     <File Path=".gitattributes" />
@@ -24,10 +25,16 @@
     <File Path="LICENSE" />
     <File Path="README.md" />
     <File Path="release.cs" />
+    <File Path="stryker-config.json" />
     <File Path="TESTING.md" />
   </Folder>
   <Folder Name="/src/">
-    <Project Path="src/AuthBridge/AuthBridge.csproj" />
+    <File Path="src/.globalconfig" />
+    <File Path="src/App.props" />
+    <File Path="src/Directory.Build.targets" />
+    <Project Path="src/AuthBridge.Common/AuthBridge.Common.csproj" />
+    <Project Path="src/AuthBridge.Linux/AuthBridge.Linux.csproj" />
+    <Project Path="src/AuthBridge.Windows/AuthBridge.Windows.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AuthBridge.Tests/AuthBridge.Tests.csproj" />

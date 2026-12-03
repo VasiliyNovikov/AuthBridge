@@ -12,17 +12,17 @@ using Microsoft.CodeAnalysis.MSBuild;
 if (!OperatingSystem.IsWindows())
     throw new PlatformNotSupportedException("The Windows metrics build needs the WinUI XAML compiler on Windows.");
 
-// MSBuildWorkspace opens the project in this process.
+// MSBuildWorkspace opens the solution in this process.
 Directory.SetCurrentDirectory(Repository.Root);
 var output = Repository.Artifact("coupling", "report.json");
 var observedPath = Repository.Artifact("coupling", "observed.json");
 var baseline = Repository.LoadBaseline();
 
-var projectPath = Path.Combine("src", "AuthBridge", "AuthBridge.csproj");
-// The Windows build also contains the client sources; the Linux build excludes the desktop UI.
-var restore = Repository.Dotnet("restore", projectPath);
-if (restore != 0)
-    return restore;
+const string solutionPath = "AuthBridge.slnx";
+// WinUI's design-time XAML compiler resolves referenced assemblies from the Release output.
+var build = Repository.Dotnet("build", solutionPath, "-c", "Release", "--nologo", "--verbosity", "quiet");
+if (build != 0)
+    return build;
 
 using var workspace = MSBuildWorkspace.Create(new Dictionary<string, string>
 {
@@ -31,19 +31,32 @@ using var workspace = MSBuildWorkspace.Create(new Dictionary<string, string>
     ["IntermediateOutputPath"] = Path.Combine("obj", "coupling") + Path.DirectorySeparatorChar,
     ["EnableWinUIDesignTimeGeneratedXamlCompileItems"] = "false",
 });
-var project = await workspace.OpenProjectAsync(projectPath);
-var compilation = await project.GetCompilationAsync() ?? throw new InvalidDataException("Cannot compile the AuthBridge project.");
-var errors = workspace.Diagnostics.Where(d => d.Kind == WorkspaceDiagnosticKind.Failure).Select(d => d.Message)
-    .Concat(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString())).ToArray();
+var solution = await workspace.OpenSolutionAsync(solutionPath);
+var errors = workspace.Diagnostics.Where(d => d.Kind == WorkspaceDiagnosticKind.Failure).Select(d => d.Message).ToArray();
 if (errors.Length != 0)
     throw new InvalidDataException(string.Join(Environment.NewLine, errors));
 
-var metrics = await CodeAnalysisMetricData.ComputeAsync(new CodeMetricsAnalysisContext(compilation, CancellationToken.None));
-var projectRoot = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
-var sourcePaths = project.Documents.Select(document => document.FilePath).OfType<string>()
-    .Where(path => Path.GetRelativePath(projectRoot, path).Split(Path.DirectorySeparatorChar)[0] is not (".." or "bin" or "obj"))
-    .ToHashSet(StringComparer.Ordinal);
-var types = metrics.Children.SelectMany(ns => ns.Children)
+var sourceRoot = Path.Combine(Repository.Root, "src") + Path.DirectorySeparatorChar;
+var typeMetrics = new List<CodeAnalysisMetricData>();
+var sourceTrees = new HashSet<SyntaxTree>();
+foreach (var project in solution.Projects.Where(p => p.FilePath!.StartsWith(sourceRoot, StringComparison.OrdinalIgnoreCase)))
+{
+    var compilation = await project.GetCompilationAsync() ?? throw new InvalidDataException($"Cannot compile {project.Name}.");
+    var diagnostics = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+    if (diagnostics.Length != 0)
+        throw new InvalidDataException(string.Join(Environment.NewLine, diagnostics.Select(d => d.ToString())));
+    var metrics = await CodeAnalysisMetricData.ComputeAsync(new CodeMetricsAnalysisContext(compilation, CancellationToken.None));
+    typeMetrics.AddRange(metrics.Children.SelectMany(ns => ns.Children));
+    var projectRoot = Path.GetDirectoryName(project.FilePath!)!;
+    foreach (var document in project.Documents.Where(d => d.FilePath is { } path &&
+        Path.GetRelativePath(projectRoot, path).Split(Path.DirectorySeparatorChar)[0] is not (".." or "bin" or "obj")))
+    {
+        if (await document.GetSyntaxTreeAsync() is { } tree &&
+            compilation.Options.SyntaxTreeOptionsProvider?.IsGenerated(tree, CancellationToken.None) != GeneratedKind.MarkedGenerated)
+            sourceTrees.Add(tree);
+    }
+}
+var types = typeMetrics
     .Select(type => new
     {
         type = type.Symbol.ToDisplayString(),
@@ -86,8 +99,7 @@ File.WriteAllBytes(observedPath, JsonSerializer.SerializeToUtf8Bytes(observed, j
 return passed ? 0 : 1;
 
 bool IsMethodDeclaration(SyntaxReference declaration) =>
-    sourcePaths.Contains(declaration.SyntaxTree.FilePath) &&
-    compilation.Options.SyntaxTreeOptionsProvider?.IsGenerated(declaration.SyntaxTree, CancellationToken.None) != GeneratedKind.MarkedGenerated &&
+    sourceTrees.Contains(declaration.SyntaxTree) &&
     // Roslyn uses the whole type's source span for a primary constructor.
     declaration.GetSyntax() is not TypeDeclarationSyntax;
 
