@@ -178,6 +178,26 @@ public sealed class TrayTests
     });
 
     [TestMethod]
+    public Task AboutKeepsCloseAtThePaddedBottomRight() => OnUI(async () =>
+    {
+        var about = new AboutDialog(ElementTheme.Default);
+        try
+        {
+            var root = (Grid)about.Content;
+            var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            root.Loaded += (_, _) => loaded.TrySetResult();
+            about.Activate();
+            await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            root.UpdateLayout();
+            var button = (Button)root.FindName("CloseButton");
+            var bounds = button.TransformToVisual(root).TransformBounds(new Windows.Foundation.Rect(0, 0, button.ActualWidth, button.ActualHeight));
+            Assert.AreEqual(root.ActualWidth - root.Padding.Right, bounds.Right, 1d);
+            Assert.AreEqual(root.ActualHeight - root.Padding.Bottom, bounds.Bottom, 1d);
+        }
+        finally { about.Close(); }
+    });
+
+    [TestMethod]
     [DataRow(ElementTheme.Dark, false)]
     [DataRow(ElementTheme.Light, true)]
     public Task ThemedFlyoutFinishesClosingBeforeItsHostExits(ElementTheme theme, bool alreadyDismissing) => OnUI(async () =>

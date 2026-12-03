@@ -8,10 +8,11 @@ on Linux x64 and Arm64 and on Windows x64:
 - **Integration tests** send a callback through the helper and relay over real loopback sockets and check the
   application's response. They simulate tunnel drops to verify the callback is not replayed. Linux tests also run
   shell setup and upload commands through `sh`.
-- **Windows tray tests** share one WinUI STA dispatcher. They check the status rows, empty state and themed
-  backgrounds, open the animated flyout in dark and light, and check shutdown both with an open menu and
-  with a replacement requested during dismissal. They also invoke menu update actions (including stale
-  offers) and send real stop and idle-update messages to the test tray. They do not install or stop the user's helper.
+- **Windows tray tests** share one WinUI STA dispatcher. They check status rows, the empty state, themed
+  backgrounds, and the position of About's Close button at the bottom right. They open the animated flyout in
+  dark and light, check shutdown with an open menu or a replacement requested during dismissal, invoke menu
+  update actions (including stale offers), and send real stop and idle-update messages to the test tray.
+  They do not install or stop the user's helper.
 
 CI runs two additional kinds of tests:
 
@@ -22,10 +23,39 @@ CI runs two additional kinds of tests:
   It invokes **About** and **Status** through the installed `authbridgew.exe` tray menu and checks their XAML
   content, including that Status has no duplicate tray menu, before verifying graceful shutdown.
 
-On Linux x64, CI also uses native test coverage for the CRAP complexity gate. The separate Roslyn report runs
-on Windows so it measures the WinUI host as well as the client sources. A duplicated code check covers all
-C#, tests included, so repeated test setup fails CI as well.
-See [AGENTS.md](AGENTS.md#build-and-test) for commands and thresholds.
+## Local checks
+
+Always run the tests locally on Linux as well, even for Windows-only code changes. Before pushing or tagging,
+run these checks against the same working tree:
+
+- **Windows x64:** `dotnet test` and `dotnet coupling.cs` exercise WinUI and check the Roslyn metrics.
+- **Linux x64** (CI uses Ubuntu 24.04): `dotnet crap.cs` runs the Release tests with Linux coverage and checks
+  each method's CRAP score. `dotnet duplication.cs` checks for repeated code, including tests.
+
+On Windows, use `wslc` from PowerShell. Once, create a dual-stack test network. The default bridge can advertise
+`::1` for `localhost` without an IPv6 loopback interface, so a connection to a closed port reports the wrong error.
+
+```powershell
+wslc network create --ipv6 --subnet fd7a:9301:72b3:1::/64 authbridge-tests
+```
+
+Then run this from the repository root. The read-only mount and container-local build include uncommitted
+changes without reusing or overwriting Windows build outputs:
+
+```powershell
+$sdk = (Get-Content -Raw global.json | ConvertFrom-Json).sdk.version
+$copy = 'tar -C /src --exclude=.git --exclude=.vs --exclude=bin --exclude=obj --exclude=artifacts --exclude=StrykerOutput -cf - . | tar -xf -'
+$source = 'https://api.nuget.org/v3/index.json' # Use your approved HTTPS mirror if direct NuGet access is blocked.
+$checks = 'dotnet nuget update source nuget.org --source "$NUGET_SOURCE"; dotnet crap.cs; dotnet duplication.cs'
+wslc run --rm --network authbridge-tests --env "NUGET_SOURCE=$source" --mount "type=bind,source=$($PWD.Path),target=/src,readonly" `
+    "mcr.microsoft.com/dotnet/sdk:$sdk" bash -e -o pipefail -c "mkdir /tmp/authbridge; cd /tmp/authbridge; $copy; $checks"
+```
+
+A passing Windows suite is not a substitute for the Linux gate, even for Windows-only changes. The analyzer
+reads the Windows source too: at zero Linux coverage, a method with complexity 5 scores 30, above the limit
+of 25. See [AGENTS.md](AGENTS.md#crap-baseline) for the formula and report location.
+
+## Manual checks
 
 **Interactive Windows preview (source checkout only):** Run `dotnet run --project src\AuthBridge -c TrayPreview -- --theme Dark`.
 Only this non-publishable configuration compiles the preview entry point and fake data. Status opens

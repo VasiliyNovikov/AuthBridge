@@ -17,6 +17,11 @@ dotnet duplication.cs    # reports and gates repeated code in all C#, including 
 dotnet release.cs 1.2.3  # self-contained single-file binaries (trimmed on Linux) and release zips in ./artifacts
 ```
 
+Always run the tests locally on Linux as well, even for Windows-only code changes. On Windows hosts, use
+`wslc` (the WSL Container CLI) to run `dotnet crap.cs` with the SDK pinned in `global.json`. This runs the
+Linux Release suite and CI's coverage gate; a Windows test run is not a substitute. See the
+[local checks](TESTING.md#local-checks) for the command and the other checks to run before pushing or tagging.
+
 Warnings are errors, including trimming warnings. CI (`.github/workflows/build.yml`) runs unit tests on x64 and Arm64
 Linux and x64 Windows, and builds all packages on Windows with `release.cs` (the WinUI XAML compiler needs Windows). Each package runs on its native architecture:
 the Linux clients print their version, and the Windows runners check the executable's version resource, install the helper,
