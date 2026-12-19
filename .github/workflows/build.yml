@@ -63,6 +63,8 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet tool restore
+      - name: Build the solution before Stryker analyzes project references
+        run: dotnet build AuthBridge.slnx
       - name: Run mutation tests
         run: dotnet stryker
       - name: Verify the HTML mutation report

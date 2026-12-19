@@ -105,8 +105,10 @@ lines of every copy. Replace a reported copy with a shared helper or a local fun
 
 ### Mutation testing
 
-From the repository root, run `dotnet tool restore` and `dotnet stryker`. `stryker-config.json` selects the solution
-and lists the common and client source files to mutate. The Microsoft.Testing.Platform runner selects tests marked
+From the repository root, run `dotnet tool restore`, `dotnet build AuthBridge.slnx`, then `dotnet stryker`.
+Stryker analyzes project references before its own build. Build first so it can resolve packages and project
+outputs on a clean checkout. `stryker-config.json` selects the solution and lists the common and client source
+files to mutate. The Microsoft.Testing.Platform runner selects tests marked
 `[TestCategory("Mutation")]`. Open `StrykerOutput/<run>/reports/mutation-report.html` to see which changes the
 tests missed; the JSON report is in the same directory. To reproduce the POSIX quoting result, run on Linux:
 the test passes the quoted path through a real `sh` and is skipped on other platforms.

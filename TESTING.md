@@ -21,8 +21,9 @@ one process, without adding WinUI to the shipped client.
 
 CI runs two additional kinds of tests:
 
-- **Mutation tests (Linux x64):** Stryker changes selected common and client source files and reruns tests tagged `Mutation` to
-  check whether they catch those changes.
+- **Mutation tests (Linux x64):** The job restores the tools and builds `AuthBridge.slnx` before Stryker analyzes
+  project references. Stryker changes selected common and client source files and reruns tests tagged `Mutation`
+  to check whether they catch those changes.
 - **Package smoke tests (x64 and Arm64):** Both platforms check the version and that `--help` lists their own
   commands. Windows also checks the bundled native client version and PowerShell settings, installs and reinstalls
   the helper and verifies logon and PATH registration.
