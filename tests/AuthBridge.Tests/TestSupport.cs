@@ -10,6 +10,13 @@ internal static class TestSupport
     /// <summary>A program that reads its standard input until it closes, like the remote command of a tunnel.</summary>
     public static string StdinReader => OperatingSystem.IsWindows() ? "sort.exe" : "cat";
 
+    /// <summary>Run a Windows SSH command locally against a test client, never the installed one.</summary>
+    public static Task<ProcessResult> RunWindowsCommandAsync(string path, string script, CancellationToken cancel, Stream? input = null)
+    {
+        var command = WindowsRemote.Command($"$client = {PowerShell.Quote(path)}\n$dir = [IO.Path]::GetDirectoryName($client)\n{script}");
+        return Processes.RunAsync("cmd.exe", ["/d", "/s", "/c", command], input, cancel);
+    }
+
     /// <summary>An HTTP server on a free loopback port.</summary>
     public static HttpServer Serve(Func<HttpRequest, HttpResponse> respond) =>
         HttpServer.Start(new IPEndPoint(IPAddress.Loopback, 0), request => Task.FromResult(respond(request)));

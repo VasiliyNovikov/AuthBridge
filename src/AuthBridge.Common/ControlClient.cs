@@ -1,35 +1,23 @@
+using System.IO.Pipes;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Principal;
 using System.Text.Json;
 
 namespace AuthBridge.Common;
 
-/// <summary>Calls the helper's control API: through an SSH tunnel's Unix socket on Linux, over loopback TCP on Windows.</summary>
+/// <summary>Calls the helper over a remote Unix socket or named pipe, or directly over local loopback.</summary>
 public sealed class ControlClient : IDisposable
 {
     private readonly HttpClient _http;
 
-    private ControlClient(string endpoint, EndPoint target)
+    private ControlClient(string endpoint, Func<CancellationToken, ValueTask<Stream>> connect)
     {
         Endpoint = endpoint;
-        var protocol = target is UnixDomainSocketEndPoint ? ProtocolType.Unspecified : ProtocolType.Tcp;
         _http = new HttpClient(new SocketsHttpHandler
         {
             UseProxy = false,
-            ConnectCallback = async (_, cancel) =>
-            {
-                var socket = new Socket(target.AddressFamily, SocketType.Stream, protocol);
-                try
-                {
-                    await socket.ConnectAsync(target, cancel);
-                    return new NetworkStream(socket, ownsSocket: true);
-                }
-                catch
-                {
-                    socket.Dispose();
-                    throw;
-                }
-            },
+            ConnectCallback = (_, cancel) => connect(cancel),
         })
         {
             BaseAddress = new Uri($"http://{Protocol.HostName}/"),
@@ -38,12 +26,14 @@ public sealed class ControlClient : IDisposable
         _http.DefaultRequestHeaders.Add(Protocol.VersionHeader, Protocol.Version.ToString());
     }
 
-    /// <summary>The socket path or address.</summary>
+    /// <summary>The socket path, pipe name or address.</summary>
     public string Endpoint { get; }
 
-    public static ControlClient ForSocket(string path) => new(path, new UnixDomainSocketEndPoint(path));
+    public static ControlClient ForSocket(string path) => new(path, token => ControlTransport.SocketAsync(new UnixDomainSocketEndPoint(path), token));
 
-    public static ControlClient ForPort(int port) => new($"127.0.0.1:{port}", new IPEndPoint(IPAddress.Loopback, port));
+    public static ControlClient ForPort(int port) => new($"127.0.0.1:{port}", token => ControlTransport.SocketAsync(new IPEndPoint(IPAddress.Loopback, port), token));
+
+    public static ControlClient ForPipe(string name) => new(name, token => ControlTransport.PipeAsync(name, token));
 
     public async Task<PingResult?> PingAsync(TimeSpan timeout, CancellationToken cancel = default)
     {
@@ -115,5 +105,40 @@ public sealed class ControlClient : IDisposable
             request.Content = new ByteArrayContent(content) { Headers = { ContentType = new("application/json") } };
         using var response = await _http.SendAsync(request, deadline.Token);
         return ((int)response.StatusCode, await response.Content.ReadAsByteArrayAsync(deadline.Token));
+    }
+}
+
+internal static class ControlTransport
+{
+    public static async ValueTask<Stream> SocketAsync(EndPoint target, CancellationToken cancel)
+    {
+        var protocol = target is UnixDomainSocketEndPoint ? ProtocolType.Unspecified : ProtocolType.Tcp;
+        var socket = new Socket(target.AddressFamily, SocketType.Stream, protocol);
+        try
+        {
+            await socket.ConnectAsync(target, cancel);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+
+    public static async ValueTask<Stream> PipeAsync(string name, CancellationToken cancel)
+    {
+        var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Identification);
+        try
+        {
+            await pipe.ConnectAsync(2000, cancel);
+            return pipe;
+        }
+        catch
+        {
+            pipe.Dispose();
+            throw;
+        }
     }
 }

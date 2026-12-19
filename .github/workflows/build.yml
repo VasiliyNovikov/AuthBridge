@@ -131,6 +131,10 @@ jobs:
           $help = ./package/authbridge.exe --help
           if (-not ($help -match '^\s+install-remote\s')) { throw 'Missing Windows helper commands' }
           if ($help -match '^\s+demo(?:\s|$)') { throw 'The preview must not ship as a command' }
+          $arch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+          $client = ".\package\authbridge-client-win-$arch.exe"
+          if ((& $client --version) -ne $version) { throw 'Windows client version mismatch' }
+          if (-not ((& $client --env) -match 'AZURE_CORE_ENABLE_BROKER_ON_WINDOWS')) { throw 'Missing PowerShell setup' }
           ./package/authbridge.exe install
           Start-Sleep 5
           $folder = "$env:LOCALAPPDATA\Programs\AuthBridge"

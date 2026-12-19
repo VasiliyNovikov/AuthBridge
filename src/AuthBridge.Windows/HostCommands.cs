@@ -111,20 +111,16 @@ internal static partial class HostCommands
 
     private static async Task<int> InstallRemoteAsync(string name, string[] ssh)
     {
-        var machine = await RemoteClient.ProbeAsync(ssh);
-        var version = await machine.EnsureVersionAsync(AppVersion.Release, arch => RemoteClient.UploadAsync(ssh, arch), installIfMissing: true);
-        Console.WriteLine($"authbridge {version} at {machine.Home}/{RemoteClient.HomePath}");
-        var setup = await Ssh.RunAsync(ssh, $"{RemoteClient.Executable} --setup-shell");
-        Console.Write(setup.OutputOrThrow("remote shell setup failed"));
-
+        var target = await RemoteClient.InstallAsync(name, ssh);
         HostConfig.Edit(HostConfig.FilePath, config => config with
         {
-            Targets = [.. config.Targets.Where(target => target.Name != name), new Target(name, ssh, $"{machine.Home}/{StateDirectory.Name}")],
+            Targets = [.. config.Targets.Where(existing => existing.Name != name), target],
         });
         Console.WriteLine($"tunnel '{name}' saved to {HostConfig.FilePath}");
         if (await StartAsync(InstalledPackage.Running.Location) != 0)
             return 1;
-        var status = await RemoteClient.WaitForTunnelAsync(name, PingAsync, command => Ssh.RunAsync(ssh, command), TimeSpan.FromSeconds(3));
+        var status = await RemoteClient.WaitForTunnelAsync(name, PingAsync,
+            command => Ssh.RunAsync(ssh, command, timeout: Ssh.ShortCommandTimeout, windows: target.Windows), TimeSpan.FromSeconds(3), target.Windows);
         if (status is null)
             return Cli.Fail("the tunnel is not connected yet; check 'authbridge status'");
         Console.Write(status);
@@ -137,8 +133,7 @@ internal static partial class HostCommands
         var targets = HostConfig.Load().Targets;
         if (targets.FirstOrDefault(target => target.Name == name) is not { } target)
             return Cli.Fail($"no machine named '{name}'; configured: {string.Join(", ", targets.Select(target => target.Name))}");
-        var command = string.Join(' ', [RemoteClient.Executable, .. arguments.Select(PosixShell.Quote)]);
-        var (exitCode, output, error) = await Ssh.RunAsync(target.Ssh, command);
+        var (exitCode, output, error) = await RemoteClient.RunAsync(target, arguments);
         Console.Write(output);
         Console.Error.Write(error);
         return exitCode;

@@ -15,7 +15,7 @@
   <ItemGroup>
     <PackageReference Include="coverlet.MTP" PrivateAssets="all" />
     <ProjectReference Include="..\..\src\AuthBridge.Common\AuthBridge.Common.csproj" />
-    <ProjectReference Include="..\..\src\AuthBridge.Linux\AuthBridge.Linux.csproj" />
+    <ProjectReference Include="..\..\src\AuthBridge.Client\AuthBridge.Client.csproj" />
     <ProjectReference Include="..\..\src\AuthBridge.Windows\AuthBridge.Windows.csproj">
       <!-- MSBuild probes without the RID. A Linux cross-build on Windows needs the portable helper. -->
       <SetTargetFramework Condition="$(RuntimeIdentifier.StartsWith('linux-')) And $([MSBuild]::IsOSPlatform('Windows'))">TargetFramework=$(TargetFramework)</SetTargetFramework>

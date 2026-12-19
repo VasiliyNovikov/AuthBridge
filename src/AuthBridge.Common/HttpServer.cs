@@ -55,7 +55,8 @@ public sealed class HttpServer : IAsyncDisposable
         {
             try
             {
-                _ = ServeAsync(await _listener.AcceptAsync(_stopping.Token));
+                var socket = await _listener.AcceptAsync(_stopping.Token);
+                _ = ServeAsync(new NetworkStream(socket, ownsSocket: true), _handler, _stopping.Token);
             }
             catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or SocketException && _stopping.IsCancellationRequested)
             {
@@ -68,16 +69,17 @@ public sealed class HttpServer : IAsyncDisposable
         }
     }
 
-    private async Task ServeAsync(Socket connection)
+    /// <summary>Serve one control request and close the connection, whether a network stream or a named pipe.</summary>
+    public static async Task ServeAsync(Stream connection, Func<HttpRequest, Task<HttpResponse>> handler, CancellationToken stopping)
     {
-        await using var stream = new NetworkStream(connection, ownsSocket: true);
+        await using var stream = connection;
         try
         {
-            using var reading = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+            using var reading = CancellationTokenSource.CreateLinkedTokenSource(stopping);
             reading.CancelAfter(TimeSpan.FromSeconds(30));
             var request = await Http.ReadRequestAsync(stream, reading.Token);
-            var response = await _handler(request);
-            await Http.WriteResponseAsync(stream, response, includeBody: request.Method != "HEAD", _stopping.Token);
+            var response = await handler(request);
+            await Http.WriteResponseAsync(stream, response, includeBody: request.Method != "HEAD", stopping);
         }
         catch (Exception e) when (e is IOException or SocketException or InvalidDataException or OperationCanceledException)
         {

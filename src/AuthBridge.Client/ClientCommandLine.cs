@@ -8,8 +8,8 @@ namespace AuthBridge.Client;
 /// <summary>What the client's commands run; the tests substitute their own.</summary>
 internal sealed record ClientHandlers(
     Func<string[], bool, Task<int>> Open,
-    Func<string, string[], Task<int>> Gcm,
-    Func<string[], Task<int>> NuGetPlugin,
+    Func<string, string[], Task<int>>? Gcm,
+    Func<string[], Task<int>>? NuGetPlugin,
     Func<string, string, int, string?, Task<int>> Relay,
     Func<int, string, string, Task<int>> Cancel);
 
@@ -33,9 +33,14 @@ internal sealed class ClientCommandLine : RootCommand
 
         foreach (var mode in modes)
             Add(mode);
-        AddWrappers(handlers);
+        if (handlers.Gcm is { } gcm && handlers.NuGetPlugin is { } nuget)
+            AddWrappers(gcm, nuget);
         AddWorkers(handlers);
-        Cli.AddAgentHelp(this, """
+        Cli.AddAgentHelp(this, handlers.Gcm is null ? """
+              Run authbridge-client.exe --status to check for a Windows helper.
+              Run authbridge-client.exe --env to print the PowerShell settings for this session.
+              Wait for the application's sign-in command to finish. Do not share sign-in URLs, codes, or tokens.
+            """ : """
               Run authbridge --status first. It exits nonzero if no Windows helper answers.
               If BROWSER is unset, run this in the same shell as the application's login:
                 eval "$(authbridge --env)"
@@ -52,15 +57,15 @@ internal sealed class ClientCommandLine : RootCommand
             });
     }
 
-    private void AddWrappers(ClientHandlers handlers)
+    private void AddWrappers(Func<string, string[], Task<int>> gcm, Func<string[], Task<int>> plugin)
     {
         var program = new Argument<string>("program");
         var arguments = Cli.ForwardedArguments("arguments", ArgumentArity.ZeroOrMore);
         var git = new Command("--gcm") { Hidden = true, Arguments = { program, arguments } };
-        git.SetAction((result, _) => handlers.Gcm(result.GetRequiredValue(program), result.GetValue(arguments) ?? []));
+        git.SetAction((result, _) => gcm(result.GetRequiredValue(program), result.GetValue(arguments) ?? []));
         Add(git);
         var nuget = new Command("--nuget-plugin") { Hidden = true, Arguments = { arguments } };
-        nuget.SetAction((result, _) => handlers.NuGetPlugin(result.GetValue(arguments) ?? []));
+        nuget.SetAction((result, _) => plugin(result.GetValue(arguments) ?? []));
         Add(nuget);
     }
 

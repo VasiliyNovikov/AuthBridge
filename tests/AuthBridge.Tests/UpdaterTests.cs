@@ -23,14 +23,71 @@ public sealed class UpdaterTests
     [TestCategory("Mutation")]
     [DataRow("x86_64\n/home/dev\n1.2.3+build\n", "x64", "1.2.3")]
     [DataRow("aarch64\r\n/home/dev\r\n", "arm64", null)]
-    public void RemoteProbeIdentifiesTheClientPackageAndInstalledVersion(string output, string architecture, string? version) =>
-        Assert.AreEqual(new RemoteClient.Machine(architecture, "/home/dev", version), RemoteClient.Machine.Parse(output));
+    public async Task LinuxDetectionReusesTheInstallationProbe(string output, string architecture, string? version)
+    {
+        var (machine, windows) = await RemoteClient.DetectAsync(useWindows =>
+        {
+            Assert.IsFalse(useWindows);
+            return Task.FromResult(new ProcessResult(0, output, ""));
+        });
+        Assert.IsFalse(windows);
+        Assert.AreEqual(new RemoteClient.Machine(architecture, "/home/dev", version), machine);
+    }
 
     [TestMethod]
     [DataRow("x86_64\n\n/unexpected-third-line\n")]
     [DataRow("unsupported\n/home/dev\n")]
     public void RemoteProbeRejectsInvalidMachineData(string output) =>
         Assert.ThrowsExactly<IOException>(() => RemoteClient.Machine.Parse(output));
+
+    [TestMethod]
+    [DataRow("AMD64", "x64")]
+    [DataRow("ARM64", "arm64")]
+    public async Task WindowsProbeSelectsTheClientAndPreservesTheAccountPath(string native, string package)
+    {
+        const string directory = "C:\\Users\\Jos\u00e9 User\\Programs\\AuthBridge";
+        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(directory));
+        var attempts = new List<bool>();
+        var (result, windows) = await RemoteClient.DetectAsync(useWindows =>
+        {
+            attempts.Add(useWindows);
+            return Task.FromResult(useWindows
+                ? new ProcessResult(0, $"{native}\r\n{encoded}\r\n2.3.4+build\r\n", "")
+                : new ProcessResult(1, "", "sh not found"));
+        });
+        CollectionAssert.AreEqual(new[] { false, true }, attempts);
+        Assert.IsTrue(windows);
+        Assert.AreEqual(new RemoteClient.Machine(package, directory, "2.3.4"), result);
+        Assert.ThrowsExactly<IOException>(() => RemoteClient.Machine.Parse($"x86\n{encoded}", windows: true));
+        Assert.ThrowsExactly<IOException>(() => RemoteClient.Machine.Parse($"{native}\nnot a path", windows: true));
+    }
+
+    [TestMethod]
+    [DataRow(255, "", "Permission denied (publickey)")]
+    [DataRow(0, "riscv64\n/home/dev\n", "unsupported Linux architecture")]
+    public async Task DetectionDoesNotRetrySshFailuresOrUnsupportedLinuxMachines(int exitCode, string output, string diagnostic)
+    {
+        var error = await Assert.ThrowsExactlyAsync<IOException>(() => RemoteClient.DetectAsync(windows =>
+        {
+            Assert.IsFalse(windows);
+            return Task.FromResult(new ProcessResult(exitCode, output, exitCode == 0 ? "" : diagnostic));
+        }));
+        StringAssert.Contains(error.Message, diagnostic);
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Linux, IgnoreMessage = "Runs the kernel check in a real POSIX shell.")]
+    public async Task LinuxProbeRejectsOtherKernelsEvenWhenTheArchitectureMatches()
+    {
+        using var home = new TempDirectory("authbridge probe ");
+        var command = Ssh.Arguments(["host"], RemoteClient.LinuxProbe)[^1];
+        var linux = await Processes.RunAsync("sh", ["-c", "export HOME=\"$1\"\n" + command, "sh", home.FullName]);
+        Assert.AreEqual(home.FullName, RemoteClient.Machine.Parse(linux.OutputOrThrow("Linux probe")).Home);
+        const string other = "uname() { if [ \"$1\" = -s ]; then echo MINGW64_NT; else echo x86_64; fi; }\n";
+        var rejected = await Processes.RunAsync("sh", ["-c", other + RemoteClient.LinuxProbe]);
+        Assert.AreNotEqual(0, rejected.ExitCode);
+        Assert.AreEqual("", rejected.Output);
+    }
 
     [TestMethod]
     public async Task InstallVerificationCannotSucceedThroughAnotherMachinesTunnel()
@@ -92,6 +149,38 @@ public sealed class UpdaterTests
             result.OutputOrThrow("concurrent install");
         Assert.AreEqual("1.10.0", (await Upload("1.2.0", "1.2.0")).OutputOrThrow("no downgrade").Trim());
         Assert.AreEqual("1.10.0+build", (await Processes.RunAsync(dest, ["--version"])).OutputOrThrow("installed version").Trim());
+    }
+
+    [TestMethod]
+    [OSCondition(OperatingSystems.Windows, IgnoreMessage = "Runs the actual PowerShell installer with an isolated client directory.")]
+    public async Task WindowsUploadChecksTheClientBeforeReplacingTheInstalledExecutable()
+    {
+        using var directory = new TempDirectory("authbridge user's files ");
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var folder = directory.FullName;
+        var executable = Path.Combine(AppContext.BaseDirectory, "AuthBridge.Client.exe");
+        var path = Path.Combine(folder, WindowsRemote.Executable);
+
+        async Task<ProcessResult> Install(string version, bool truncate = false)
+        {
+            await using var binary = File.OpenRead(executable);
+            var script = await WindowsRemote.UploadCommandAsync(binary, version, limit.Token);
+            if (truncate)
+                binary.Position = 1;
+            return await RunWindowsCommandAsync(path, script, limit.Token, binary);
+        }
+
+        Assert.AreNotEqual(0, (await Install(AppVersion.Release, true)).ExitCode);
+        Assert.IsFalse(File.Exists(path));
+        Assert.AreEqual(AppVersion.Release, (await Install(AppVersion.Release)).OutputOrThrow("install").Trim());
+        var installed = File.GetLastWriteTimeUtc(path);
+        Assert.AreNotEqual(0, (await Install("99.99.99")).ExitCode);
+        Assert.AreEqual(AppVersion.Release, (await Install(AppVersion.Release)).OutputOrThrow("reinstall").Trim());
+        Assert.AreEqual(installed, File.GetLastWriteTimeUtc(path));
+        var result = await RunWindowsCommandAsync(path, WindowsRemote.Probe, limit.Token);
+        var probe = RemoteClient.Machine.Parse(result.OutputOrThrow("probe"), windows: true);
+        Assert.AreEqual(folder, probe.Home);
+        Assert.AreEqual(AppVersion.Release, probe.Version);
     }
 
     [TestMethod]
@@ -224,7 +313,8 @@ public sealed class UpdaterTests
             package.InstallAsync(ReleaseZip("authbridge.exe"), () => throw new AssertFailedException("Incomplete archive stopped the helper.")));
         AssertExecutable(1);
 
-        var release = ReleaseZip("authbridge.exe", "authbridgew.exe", "authbridge-linux-x64", "authbridge-linux-arm64", "README.md", "LICENSE");
+        var release = ReleaseZip("authbridge.exe", "authbridgew.exe", "authbridge-linux-x64", "authbridge-linux-arm64",
+            "authbridge-client-win-x64.exe", "authbridge-client-win-arm64.exe", "README.md", "LICENSE");
         Assert.IsFalse(await package.InstallAsync(release, () => Task.FromResult(false)));
         AssertExecutable(1);
         Assert.IsTrue(await package.InstallAsync(release, () => Task.FromResult(true)));

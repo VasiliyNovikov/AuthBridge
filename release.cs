@@ -14,12 +14,15 @@ var staging = Path.Combine(artifacts, "staging");
 if (Directory.Exists(artifacts))
     Directory.Delete(artifacts, recursive: true);
 
-// Linux clients, which the Windows packages also carry for 'authbridge install-remote'.
+// Keep the WinUI helper and the headless clients separate even when publishing for the same RID.
 List<string> clients = [];
-foreach (var rid in new[] { "linux-x64", "linux-arm64" })
+foreach (var architecture in new[] { "x64", "arm64" })
 {
-    clients.Add(Path.Combine(artifacts, $"authbridge-{rid}"));
-    File.Copy(Path.Combine(Publish("AuthBridge.Linux", rid), "AuthBridge.Linux"), clients[^1]);
+    var linux = Path.Combine(artifacts, $"authbridge-linux-{architecture}");
+    File.Copy(Path.Combine(Publish("AuthBridge.Client", $"linux-{architecture}"), "AuthBridge.Client"), linux);
+    var windows = Path.Combine(staging, $"authbridge-client-win-{architecture}.exe");
+    File.Copy(Path.Combine(Publish("AuthBridge.Client", $"win-{architecture}"), "AuthBridge.Client.exe"), windows);
+    clients.AddRange([linux, windows]);
 }
 
 foreach (var rid in new[] { "win-x64", "win-arm64" })
@@ -37,7 +40,7 @@ Directory.Delete(staging, recursive: true);
 
 string Publish(string project, string rid)
 {
-    var output = Path.Combine(staging, rid);
+    var output = Path.Combine(staging, project, rid);
     if (Repository.Dotnet("publish", Path.Combine("src", project), "-c", "Release", "-r", rid, "-o", output, $"-p:Version={version}") != 0)
         throw new InvalidOperationException($"Publishing {rid} failed.");
     return output;

@@ -33,7 +33,7 @@
     <File Path="src/App.props" />
     <File Path="src/Directory.Build.targets" />
     <Project Path="src/AuthBridge.Common/AuthBridge.Common.csproj" />
-    <Project Path="src/AuthBridge.Linux/AuthBridge.Linux.csproj" />
+    <Project Path="src/AuthBridge.Client/AuthBridge.Client.csproj" />
     <Project Path="src/AuthBridge.Windows/AuthBridge.Windows.csproj" />
   </Folder>
   <Folder Name="/tests/">

@@ -4,8 +4,9 @@ using AuthBridge.Common;
 
 namespace AuthBridge.Host;
 
-/// <summary>A remote machine: its name, the ssh arguments that reach it, and its ~/.authbridge path.</summary>
-internal sealed record Target(string Name, string[] Ssh, string RemoteDir);
+/// <summary>The remote directory holds Linux sockets or the Windows client. Existing targets are Linux.</summary>
+internal sealed record Target(string Name, string[] Ssh, string RemoteDir,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Windows = false);
 
 /// <summary>The helper's settings in %USERPROFILE%\.authbridge\config.json.</summary>
 internal sealed record HostConfig(Target[] Targets, string[]? BrowserCommand = null,

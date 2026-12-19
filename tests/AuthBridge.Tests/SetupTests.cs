@@ -51,6 +51,46 @@ public sealed class SetupTests
     }
 
     [TestMethod]
+    [OSCondition(OperatingSystems.Windows, IgnoreMessage = "Executes the generated PowerShell profile in a child shell.")]
+    public async Task WindowsProfilesOnlyConfigureSshAndRespectExplicitSettings()
+    {
+        using var documents = new TempDirectory("authbridge docs ");
+        const string path = "C:\\Test user's tools\\team\u2019s authbridge-client.exe";
+        var profile = Path.Combine(documents.CreateSubdirectory("PowerShell").FullName, "profile.ps1");
+        const string previous = "$env:KEEP = 'existing'";
+        File.WriteAllText(profile, previous);
+        WindowsSetup.ConfigureProfiles(documents.FullName, path, TextWriter.Null);
+        var content = File.ReadAllText(profile);
+        WindowsSetup.ConfigureProfiles(documents.FullName, path, TextWriter.Null);
+        Assert.AreEqual(content, File.ReadAllText(profile));
+        StringAssert.StartsWith(content, previous);
+        Assert.IsTrue(File.Exists(Path.Combine(documents.FullName, "WindowsPowerShell", "profile.ps1")));
+        var script = $$"""
+            function BrowserPath {
+                [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$env:BROWSER"))
+            }
+            function LoadSettings {
+            {{content}}
+            "$env:KEEP|$(BrowserPath)|$env:AZURE_CORE_ENABLE_BROKER_ON_WINDOWS"
+            }
+            $env:SSH_CONNECTION = $env:BROWSER = $env:AZURE_CORE_ENABLE_BROKER_ON_WINDOWS = $null
+            LoadSettings
+            $env:SSH_CONNECTION = 'test'
+            LoadSettings
+            {{WindowsSetup.Settings(path)}}
+            BrowserPath
+            $env:BROWSER = 'custom'
+            $env:AZURE_CORE_ENABLE_BROKER_ON_WINDOWS = 'true'
+            LoadSettings
+            """;
+        var result = await Processes.RunAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script]);
+        static string Encoded(string text) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text));
+        var expected = WindowsSetup.Elevated() ? "existing||" : $"existing|{Encoded(path)}|false";
+        Assert.AreEqual($"existing||\n{expected}\n{Encoded(path)}\nexisting|{Encoded("custom")}|true",
+            result.OutputOrThrow("profile").Trim().ReplaceLineEndings("\n"));
+    }
+
+    [TestMethod]
     public void WrapsOnlyGitCredentialManagerHelpers()
     {
         string[] helpers = ["", "/usr/bin/git-credential-manager", "manager", "store", "/bin/wb --gcm /usr/bin/git-credential-manager"];

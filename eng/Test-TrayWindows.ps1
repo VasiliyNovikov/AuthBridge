@@ -65,5 +65,5 @@ function Test-Dialog($command, $title, $label) {
     [TrayWindowProbe]::Post($window, 0x10, 0, 0)
     Write-Output "Opened $title from the tray."
 }
-Test-Dialog 'About' 'About AuthBridge' 'Sign in on remote Linux machines with your Windows browser.'
+Test-Dialog 'About' 'About AuthBridge' 'Sign in on remote Linux or Windows machines with your local browser.'
 Test-Dialog 'Status' $StatusTitle 'Connection status'

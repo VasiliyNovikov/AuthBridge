@@ -69,7 +69,7 @@ internal sealed class Helper(Action<string> openBrowser, Func<TunnelStatus[]> tu
             await CloseAsync(session);
     }
 
-    private async Task<HttpResponse> HandleAsync(HttpRequest request)
+    internal async Task<HttpResponse> HandleAsync(HttpRequest request)
     {
         var segments = request.Target.Split('?')[0].Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (request.Method == "GET" && segments is ["v1", "go", var nonce])

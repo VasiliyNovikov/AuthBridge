@@ -14,7 +14,7 @@ dotnet test              # builds and runs the tests (MSTest on Microsoft.Testin
 dotnet crap.cs           # runs the Release tests with coverage and checks every method's CRAP score
 dotnet coupling.cs       # reports and gates all six Roslyn code metrics
 dotnet duplication.cs    # reports and gates repeated code in all C#, including tests and these scripts
-dotnet release.cs 1.2.3  # self-contained single-file binaries (trimmed on Linux) and release zips in ./artifacts
+dotnet release.cs 1.2.3  # self-contained single-file binaries (trimmed clients) and release zips in ./artifacts
 ```
 
 Always run the tests locally on Linux as well, even for Windows-only code changes. On Windows hosts, use
@@ -76,7 +76,7 @@ project-wide config also enables CA1509 so malformed analyzer thresholds fail th
 checks. The test project and build scripts do not opt in. An ordinary build does not run the reporting script.
 
 The Windows x64 job runs `dotnet coupling.cs` to check all six [Roslyn metrics](https://learn.microsoft.com/visualstudio/code-quality/code-metrics-values)
-across the common, Linux, and Windows Release compilations and produce one report. The build
+across the common, client, and Windows helper Release compilations and produce one report. The build
 and report share thresholds, but the SDK does not diagnose generated source and CA1501 excludes `System` namespaces
 from the inheritance chain. The report retains
 the full depth and counts generated members of partial types (notably the `Json` serialization context).
@@ -106,7 +106,7 @@ lines of every copy. Replace a reported copy with a shared helper or a local fun
 ### Mutation testing
 
 From the repository root, run `dotnet tool restore` and `dotnet stryker`. `stryker-config.json` selects the solution
-and lists the common and Linux source files to mutate. The Microsoft.Testing.Platform runner selects tests marked
+and lists the common and client source files to mutate. The Microsoft.Testing.Platform runner selects tests marked
 `[TestCategory("Mutation")]`. Open `StrykerOutput/<run>/reports/mutation-report.html` to see which changes the
 tests missed; the JSON report is in the same directory. To reproduce the POSIX quoting result, run on Linux:
 the test passes the quoted path through a real `sh` and is skipped on other platforms.
@@ -137,17 +137,17 @@ To raise the floor, update both counts in a reviewed change using repeatable Lin
 
 ## Layout
 
-Two platform executables, both installed as `authbridge`, share a .NET library. Each app has its own entry point
+The Windows helper and the headless Linux/Windows client share a .NET library. Each app has its own entry point
 and references only `AuthBridge.Common`. Their managed assemblies have distinct names so the in-process relay
-tests can load both; `release.cs` gives the Linux client its distribution name.
+tests can load both. The client is installed as `authbridge` on Linux and `authbridge-client.exe` on Windows.
 
 - `src/AuthBridge.Windows/`: `HostCommands` handles the Windows CLI; `HelperHost` runs the control API (`Helper`),
   loopback relay sessions (`RelaySession`), reverse SSH tunnels (`Tunnel`), and notification area icon (`TrayIcon`).
   `AboutDialog` owns its dialog resources, `RemoteClient` manages the client on a remote machine, `GitHubReleases`
   fetches releases, and `InstalledPackage` replaces the local files.
-- `src/AuthBridge.Linux/`: the Linux commands (`ClientCommands`), browser requests and background worker handoff
-  (`BrowserClient`), tunnel socket discovery (`Bridge`), forwarding to the waiting application (`Relay`), and the
-  shell, Git Credential Manager and NuGet setup and wrappers.
+- `src/AuthBridge.Client/`: client commands (`ClientCommands`), browser requests and background worker handoff
+  (`BrowserClient`), discovery (`Bridge`), forwarding (`Relay`), Windows named pipes (`PipeBridge`) and
+  PowerShell setup (`WindowsSetup`), plus Linux shell, Git Credential Manager and NuGet setup and wrappers.
 - `src/AuthBridge.Common/`: minimal HTTP/1.1 server and messages, control API protocol and client, OAuth URL helpers,
   release version information (`AppVersion`), shared CLI behavior, logging and state directory handling.
 - `tests/AuthBridge.Tests/`: a few focused tests, including an in-process relay round trip (`RelayTests`). Reuse the
@@ -183,7 +183,7 @@ tests can load both; `release.cs` gives the Linux client its distribution name.
 - `release.cs` derives `authbridgew.exe` from `authbridge.exe` by setting the PE subsystem to GUI, so the helper
   started at logon has no console window. Keep `ProjectPriFileName` set to `resources.pri`: a PRI named for
   the console executable cannot be found when the windowless helper opens its XAML windows.
-- Only the Windows target references WinUI and publishes untrimmed. The tray handles Explorer's `TaskbarCreated`.
+- Only the Windows helper references WinUI and publishes untrimmed. The tray handles Explorer's `TaskbarCreated`.
   The separate hidden control window keeps the `AuthBridgeTray` caption and stop/idle-update messages so a new
   command can find and stop an older helper. Look up the caption and verify the PID, not the window class.
 - Automatic updates are opt-in. After staging a release, the automatic updater must get the tray's idle-close
@@ -201,13 +201,15 @@ tests can load both; `release.cs` gives the Linux client its distribution name.
   testing. The docs therefore recommend PowerShell 7 for `install.ps1`.
 - Applications such as MSAL wait for their browser command to exit before they serve the redirect, so the client relays
   in a detached background process (`__relay`) that does not hold the caller's standard streams.
-- Each tunnel connection gets a new remote socket, so a relay whose tunnel dropped finds its helper again, by machine
+- Each tunnel connection gets a new remote socket or pipe, so a relay whose tunnel dropped finds its helper again, by machine
   name and process id passed by the browser client, through the reconnect callback of `Relay.RunAsync`. Until the
   reply arrives the helper retains the outstanding request; reconnecting workers retry the reply, not the OAuth callback.
-- Only mark a tunnel connected after the remote command confirms its forwarded socket. Client checks belong to that
+- Only mark a tunnel connected after the remote command confirms its socket or pipe. Client checks belong to that
   connection and must be cancelled and awaited when it ends. An upload must verify both length and executable version
   before comparing versions and renaming under the remote install lock.
-- With several Windows machines connected to one Linux machine, `Bridge` pings every tunnel socket at once and prefers
+- Windows targets exchange control messages over non-PTY SSH stdio. Keep stdout binary-clean and use
+  `PipeOptions.CurrentUserOnly` on both ends. Never mix elevated and ordinary clients or their installation paths.
+- With several Windows machines connected to one remote machine, `Bridge` pings every tunnel endpoint at once and prefers
   the helper whose PC had keyboard or mouse input most recently (`GetLastInputInfo`), so that sign-ins open where the
   user is. The tunnel of a PC that has gone to sleep can accept connections without answering, so once one helper has
   answered, the others get only a second more.

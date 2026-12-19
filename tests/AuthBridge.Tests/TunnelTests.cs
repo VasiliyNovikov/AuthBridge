@@ -20,8 +20,22 @@ public sealed class TunnelTests
         var config = file.RootElement.Deserialize(HostConfigJson.Default.HostConfig);
         Assert.IsNotNull(config);
         Assert.IsFalse(config.UpdateAutomatically);
-        Assert.AreEqual("dev", config.Targets.Single().Name);
+        Assert.IsFalse(config.Targets.Single(t => t.Name == "dev").Windows);
         Assert.IsTrue(JsonElement.DeepEquals(file.RootElement, JsonSerializer.SerializeToElement(config, HostConfigJson.Default.HostConfig)));
+    }
+
+    [TestMethod]
+    public async Task WindowsTunnelRejectsTheWrongGreetingAndInvalidFrameSizes()
+    {
+        using var stream = new MemoryStream();
+        using var channel = new StdioChannel(stream, stream);
+        await channel.AnnounceAsync(Guid.NewGuid(), CancellationToken.None);
+        stream.Position = 0;
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => channel.WaitForReadyAsync(Guid.NewGuid(), CancellationToken.None));
+        stream.Position = 0;
+        stream.Write([1, 0, 0, 0, 255, 255, 255, 127]);
+        stream.Position = 0;
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => channel.ReadAsync(Json.Default.HttpRequest, CancellationToken.None));
     }
 
     [TestMethod]
@@ -31,7 +45,7 @@ public sealed class TunnelTests
         var path = Path.Combine(directory.FullName, "config.json");
         var settings = NewSettings(path);
         Assert.IsFalse(settings.Reload()!.UpdateAutomatically);
-        var target = new Target("dev", ["host"], "/home/dev/.authbridge");
+        var target = new Target("dev", ["host"], @"C:\Program Files\AuthBridge", Windows: true);
         HostConfig.Edit(path, config => config with { Targets = [target], BrowserCommand = ["browser", "{url}"] });
         settings.SetUpdateAutomatically(true);
         Assert.IsTrue(settings.UpdateAutomatically);
@@ -40,6 +54,7 @@ public sealed class TunnelTests
         var afterRestart = NewSettings(path);
         var saved = afterRestart.Reload()!;
         Assert.IsTrue(saved.UpdateAutomatically);
+        Assert.IsTrue(saved.Targets.Single().Windows);
         CollectionAssert.AreEqual(new[] { "browser", "{url}" }, saved.BrowserCommand);
         afterRestart.SetUpdateAutomatically(false);
         Assert.IsFalse(HostConfig.Load(path).UpdateAutomatically);
@@ -87,9 +102,10 @@ public sealed class TunnelTests
         // Like the remote tunnel command, this benign local process exits when standard input closes.
         using var child = Process.Start(Processes.StartInfo(StdinReader, []))!;
         using var observer = Process.GetProcessById(child.Id);
-        await using var tunnel = new Tunnel(new Target("test", ["host"], "/home/test machine/.authbridge"), 12345, args =>
+        await using var helper = StartHelper();
+        await using var tunnel = new Tunnel(new Target("test", ["host"], "/home/test machine/.authbridge"), helper, args =>
         {
-            Assert.IsTrue(args.Any(arg => arg.EndsWith(":127.0.0.1:12345", StringComparison.Ordinal)));
+            Assert.IsTrue(args.Any(arg => arg.EndsWith($":127.0.0.1:{helper.Port}", StringComparison.Ordinal)));
             return child;
         }, _ => throw new AssertFailedException("A silent SSH process is not a ready tunnel."));
         try
@@ -144,7 +160,8 @@ public sealed class TunnelTests
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancel);
             return "1.0";
         }
-        await using var tunnel = new Tunnel(new Target("test", ["fake"], "/fake"), 12345, Start, Check);
+        await using var helper = StartHelper();
+        await using var tunnel = new Tunnel(new Target("test", ["fake"], "/fake"), helper, Start, Check);
         var lifetime = tunnel.RunAsync();
         try
         {

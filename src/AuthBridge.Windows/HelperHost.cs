@@ -15,12 +15,13 @@ internal static partial class HelperHost
         Log.Init(HostConfig.StateDir, Log.HostFile, echo: !Console.IsErrorRedirected);
         var settings = new HostSettings(HostConfig.FilePath, Log.Warn);
         var initial = settings.Reload();
-        await using var tunnels = new TunnelSet(Protocol.ControlPort);
+        var tunnels = new TunnelSet();
         await using var helper = new Helper(url => OpenBrowser(url, settings.Current), tunnels.Statuses, IdleSeconds);
+        await using var connections = tunnels;
         if (!TryStart(helper))
             return 1;
         if (initial is not null)
-            await tunnels.UpdateAsync(initial.Targets);
+            await tunnels.UpdateAsync(initial.Targets, helper);
         InstalledPackage.CurrentUser.DeleteReplacedFiles();
         await RunUntilStoppedAsync(helper, settings, tunnels);
         Log.Info("helper stopping");
@@ -80,7 +81,7 @@ internal static partial class HelperHost
         {
             _ = updates.RefreshAsync(DateTime.UtcNow);
             if (settings.Reload() is { } config)
-                await tunnels.UpdateAsync(config.Targets);
+                await tunnels.UpdateAsync(config.Targets, helper);
             await helper.ExpireAsync();
             await Task.Delay(TimeSpan.FromSeconds(5), stopping);
         }

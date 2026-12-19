@@ -2,7 +2,7 @@ using AuthBridge.Common;
 
 namespace AuthBridge.Host;
 
-/// <summary>The Linux client on a remote machine, in ~/.local/bin/authbridge.</summary>
+/// <summary>Probes and installs the headless client over the target's own SSH connection.</summary>
 internal static class RemoteClient
 {
     /// <summary>The client's path in the remote home directory.</summary>
@@ -11,7 +11,25 @@ internal static class RemoteClient
     /// <summary>The client in a remote shell command.</summary>
     public const string Executable = "~/" + HomePath;
 
-    /// <summary>A remote machine's architecture, home directory, and client version, which is null without a client.</summary>
+    public static async Task<Target> InstallAsync(string name, string[] ssh)
+    {
+        var (machine, windows) = await DetectAsync(isWindows => ProbeAsync(ssh, isWindows, CancellationToken.None));
+        var version = await machine.EnsureVersionAsync(AppVersion.Release, arch => UploadAsync(ssh, arch, windows), installIfMissing: true);
+        var path = windows ? $@"{machine.Home}\{WindowsRemote.Executable}" : $"{machine.Home}/{HomePath}";
+        Console.WriteLine($"authbridge {version} at {path}");
+        var setup = await Ssh.RunAsync(ssh, windows ? WindowsRemote.Setup : $"{Executable} --setup-shell",
+            timeout: Ssh.ShortCommandTimeout, windows: windows);
+        Console.Write(setup.OutputOrThrow("remote shell setup failed"));
+        return new Target(name, ssh, windows ? machine.Home : $"{machine.Home}/{StateDirectory.Name}", windows);
+    }
+
+    public static Task<ProcessResult> RunAsync(Target target, string[] arguments)
+    {
+        var command = target.Windows ? WindowsRemote.Run(arguments) : string.Join(' ', [Executable, .. arguments.Select(PosixShell.Quote)]);
+        return Ssh.RunAsync(target.Ssh, command, windows: target.Windows);
+    }
+
+    /// <summary>Linux home or Windows installation directory, architecture and client version (null if missing).</summary>
     public sealed record Machine(string Architecture, string Home, string? Version)
     {
         /// <summary>A machine without a client needs an explicit install. Never replace a newer client's files.</summary>
@@ -22,11 +40,13 @@ internal static class RemoteClient
             return await upload(Architecture);
         }
 
-        internal static Machine Parse(string output)
+        internal static Machine Parse(string output, bool windows = false)
         {
             var lines = output.TrimEnd('\r', '\n').Split('\n', StringSplitOptions.TrimEntries);
-            if (lines.Length < 2 || lines[0].Length == 0 || !lines[1].StartsWith('/'))
+            if (lines.Length < 2 || lines[0].Length == 0 || (!windows && !lines[1].StartsWith('/')))
                 throw new IOException("cannot query the remote machine: expected its architecture and absolute home directory");
+            if (windows)
+                return WindowsRemote.Parse(lines);
             var architecture = lines[0] switch
             {
                 "x86_64" => "x64", "aarch64" or "arm64" => "arm64",
@@ -36,39 +56,57 @@ internal static class RemoteClient
         }
     }
 
-    public static async Task<Machine> ProbeAsync(IEnumerable<string> ssh, CancellationToken cancel = default)
+    // A Windows host can also have sh and uname. Check the kernel before running a Linux client.
+    // Avoid cmd.exe metacharacters here: the first SSH command runs before we know the remote shell.
+    internal const string LinuxProbe = "if [ \"$(uname -s)\" != Linux ]; then exit 1; fi; " +
+        "uname -m; printf \"%s\\n\" \"$HOME\"; " +
+        $"if [ -x {Executable} ]; then if ! {Executable} --version; then echo 0; fi; fi";
+
+    private static Task<ProcessResult> ProbeAsync(IEnumerable<string> ssh, bool windows, CancellationToken cancel) =>
+        Ssh.RunAsync(ssh, windows ? WindowsRemote.Probe : LinuxProbe, timeout: Ssh.ShortCommandTimeout, cancel: cancel, windows: windows);
+
+    internal static async Task<(Machine Machine, bool Windows)> DetectAsync(Func<bool, Task<ProcessResult>> probe)
     {
-        // A client that cannot tell its version counts as version 0, which any release replaces.
-        var probe = await Ssh.RunAsync(ssh, "uname -m; printf '%s\\n' \"$HOME\"; " +
-            $"if [ -x {Executable} ]; then {Executable} --version 2>/dev/null || echo 0; fi", timeout: Ssh.ShortCommandTimeout, cancel: cancel);
-        return Machine.Parse(probe.OutputOrThrow("cannot query the remote machine"));
+        var linux = await probe(false);
+        // OpenSSH reserves 255 for connection, authentication and other SSH failures.
+        if (linux.ExitCode is 0 or 255)
+            return (Machine.Parse(linux.OutputOrThrow("cannot query the remote machine")), false);
+
+        var windows = await probe(true);
+        var reason = string.IsNullOrWhiteSpace(linux.Error) ? $"exit code {linux.ExitCode}" : linux.Error.Trim();
+        var failure = $"cannot detect remote OS: Linux probe failed ({reason}); Windows probe failed";
+        return (Machine.Parse(windows.OutputOrThrow(failure), windows: true), true);
     }
 
     public static async Task<string?> CheckAsync(Target target, CancellationToken cancel)
     {
-        var machine = await ProbeAsync(target.Ssh, cancel);
-        var version = await machine.EnsureVersionAsync(AppVersion.Release, arch => UploadAsync(target.Ssh, arch, cancel));
+        var probe = await ProbeAsync(target.Ssh, target.Windows, cancel);
+        var machine = Machine.Parse(probe.OutputOrThrow("cannot query the remote machine"), target.Windows);
+        var version = await machine.EnsureVersionAsync(AppVersion.Release, arch => UploadAsync(target.Ssh, arch, target.Windows, cancel));
         if (version != machine.Version)
             Log.Info($"tunnel {target.Name}: client version changed from {machine.Version} to {version}");
         return version;
     }
 
-    public static async Task<string?> WaitForTunnelAsync(string name, Func<Task<PingResult?>> ping, Func<string, Task<ProcessResult>> run, TimeSpan interval)
+    public static async Task<string?> WaitForTunnelAsync(string name, Func<Task<PingResult?>> ping, Func<string, Task<ProcessResult>> run, TimeSpan interval, bool windows = false)
     {
         for (var attempt = 0; attempt < 15; attempt++)
         {
             await Task.Delay(interval);
-            if (StatusCommand(await ping(), name) is { } command && await run(command) is { ExitCode: 0 } ready)
+            if (StatusCommand(await ping(), name, windows) is { } command && await run(command) is { ExitCode: 0 } ready)
                 return ready.Output;
         }
         return null;
     }
 
-    private static string? StatusCommand(PingResult? local, string name)
+    private static string? StatusCommand(PingResult? local, string name, bool windows)
     {
         var tunnel = local?.Tunnels.FirstOrDefault(t => t.Name == name && t.State == TunnelStatus.Connected);
         if (tunnel is null)
             return null;
+        if (windows)
+            return tunnel.Socket is { Length: > 0 } pipe
+                ? $"$env:AUTHBRIDGE_SOCKET = {PowerShell.Quote(pipe)}\n{WindowsRemote.Run("--status")}" : null;
         const string status = $"{Executable} --status";
         // Older helpers don't publish the socket. At least require their local tunnel to be connected.
         return tunnel.Socket is { Length: > 0 } socket ? $"AUTHBRIDGE_SOCKET={PosixShell.Quote(socket)} {status}" : status;
@@ -89,14 +127,19 @@ internal static class RemoteClient
     }
 
     /// <summary>Installs the client that matches this helper.</summary>
-    public static async Task<string> UploadAsync(IEnumerable<string> ssh, string architecture, CancellationToken cancel = default)
+    public static async Task<string> UploadAsync(IEnumerable<string> ssh, string architecture, bool windows, CancellationToken cancel = default)
     {
-        var client = Path.Combine(InstalledPackage.Running.Location, InstalledPackage.LinuxClientName(architecture));
+        var client = Path.Combine(InstalledPackage.Running.Location, InstalledPackage.ClientName(architecture, windows));
         if (!File.Exists(client))
-            throw new IOException($"no client for {architecture}: {client} is missing");
+            throw new IOException($"Missing {client}. Run 'authbridge install' from the complete release package.");
         await using var binary = File.OpenRead(client);
-        var upload = await Ssh.RunAsync(ssh, UploadCommand(binary.Length, AppVersion.Release), binary, TimeSpan.FromMinutes(10), cancel);
-        var installed = upload.OutputOrThrow("upload failed").Trim();
+        var command = windows ? await WindowsRemote.UploadCommandAsync(binary, AppVersion.Release, cancel) : UploadCommand(binary.Length, AppVersion.Release);
+        var upload = await Ssh.RunAsync(ssh, command, binary, TimeSpan.FromMinutes(10), cancel, windows);
+        return ConfirmVersion(upload.OutputOrThrow("upload failed").Trim());
+    }
+
+    private static string ConfirmVersion(string installed)
+    {
         if (installed.Length == 0 || AppVersion.IsNewer(AppVersion.Release, installed))
             throw new IOException($"remote install did not confirm client version {AppVersion.Release}");
         return installed;

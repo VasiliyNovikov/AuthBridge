@@ -15,7 +15,7 @@ internal static class TrayUpdate
     {
         var fromTray = new Option<bool>(OptionName) { Hidden = true };
         var automatic = new Option<bool>(AutomaticOptionName) { Hidden = true };
-        var command = new Command("update", "Install the latest release; Linux clients get it when they connect.") { fromTray, automatic };
+        var command = new Command("update", "Install the latest release; remote clients get it when they connect.") { fromTray, automatic };
         command.SetAction((result, _) =>
         {
             var idleOnly = result.GetValue(automatic);

@@ -273,6 +273,85 @@ public sealed class RelayTests
     }
 
     [TestMethod]
+    public async Task WindowsPipeRelaysFormPostsWhileAnotherRequestChecksStatus()
+    {
+        using var directory = new TempDirectory("ab-pipe-");
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = limit.Token;
+        // Two ends of the same full-duplex stream stand in for a non-PTY SSH subprocess.
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var local = new TcpClient(AddressFamily.InterNetwork);
+        await local.ConnectAsync((IPEndPoint)listener.LocalEndpoint, ct);
+        using var remote = await listener.AcceptTcpClientAsync(ct);
+        using var hostChannel = new StdioChannel(local.GetStream(), local.GetStream());
+        using var remoteChannel = new StdioChannel(remote.GetStream(), remote.GetStream());
+        var id = Guid.NewGuid();
+        var pipe = PipeBridge.RunAsync(directory.FullName, id, remoteChannel, ct);
+        await hostChannel.WaitForReadyAsync(id, ct);
+        await using var helper = StartHelper();
+        var polling = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var host = StdioTunnel.RunAsync(hostChannel, request =>
+        {
+            if (request.Target.Contains("/next?", StringComparison.Ordinal))
+                polling.TrySetResult();
+            return helper.HandleAsync(request);
+        }, ct);
+        try
+        {
+            var name = StdioChannel.PipeName(id);
+            Assert.IsTrue(File.Exists(Path.Combine(directory.FullName, name)));
+            using var client = ControlClient.ForPipe(name);
+            var port = FreePort();
+            var result = await client.OpenAsync(Open(port));
+            Assert.IsNotNull(result.Session);
+            var poll = client.NextAsync(result.Session, 10, ct);
+            await polling.Task.WaitAsync(ct);
+            await CheckPipeDiscoveryAsync(directory.FullName, name, ct);
+            Assert.IsFalse(poll.IsCompleted);
+
+            using var browser = new HttpClient();
+            const string data = "code=synthetic&state=test";
+            var post = browser.PostAsync($"http://localhost:{port}/", new StringContent(data, Encoding.ASCII, "application/x-www-form-urlencoded"), ct);
+            var callback = (await poll).Request;
+            Assert.IsNotNull(callback);
+            Assert.AreEqual(data, Encoding.ASCII.GetString(callback.Request.Body));
+            await using var app = Serve(request => new HttpResponse(200, [], Encoding.ASCII.GetBytes(request.Method)));
+            await client.ReplyAsync(result.Session, callback.Id, await Relay.ForwardAsync(app.Port, callback.Request, ct), ct);
+            using var response = await post;
+            Assert.AreEqual("POST", await response.Content.ReadAsStringAsync(ct));
+            await client.CloseAsync(result.Session);
+        }
+        finally
+        {
+            local.Client.Shutdown(SocketShutdown.Send);
+            await pipe.WaitAsync(ct);
+            remote.Client.Shutdown(SocketShutdown.Send);
+            await host.WaitAsync(ct);
+        }
+        Assert.IsEmpty(Directory.GetFiles(directory.FullName));
+    }
+
+    private static async Task CheckPipeDiscoveryAsync(string directory, string name, CancellationToken cancel)
+    {
+        var timeout = TimeSpan.FromSeconds(3);
+        if (OperatingSystem.IsWindows())
+        {
+            using var discovered = (await Bridge.FindAllAsync(directory, null, timeout)).Single();
+            Assert.AreEqual(name, discovered.Client.Endpoint);
+            Assert.AreEqual(1, discovered.Info.Sessions);
+            var exe = Path.Combine(AppContext.BaseDirectory, "AuthBridge.Client.exe");
+            var status = new TunnelStatus("win", TunnelStatus.Connected, "", DateTimeOffset.UtcNow, Socket: name);
+            var ready = await RemoteClient.WaitForTunnelAsync("win", () => Task.FromResult<PingResult?>(discovered.Info with { Tunnels = [status] }),
+                script => RunWindowsCommandAsync(exe, script, cancel), TimeSpan.Zero, windows: true);
+            StringAssert.Contains(ready, name);
+            return;
+        }
+        using var second = ControlClient.ForPipe(name);
+        Assert.AreEqual(1, (await second.PingAsync(timeout))?.Sessions);
+    }
+
+    [TestMethod]
     public async Task RejectsAPortThatIsInUse()
     {
         using var occupant = new TcpListener(IPAddress.Loopback, 0);

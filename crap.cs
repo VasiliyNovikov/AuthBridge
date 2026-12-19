@@ -21,7 +21,7 @@ try
 {
     var test = Repository.Dotnet("test", "--project", Path.Combine("tests", "AuthBridge.Tests", "AuthBridge.Tests.csproj"),
         "-c", "Release", "--results-directory", results.FullName, "--coverlet",
-        "--coverlet-include", "[authbridge]*", "--coverlet-include", "[AuthBridge.Common]*", "--coverlet-include", "[AuthBridge.Linux]*",
+        "--coverlet-include", "[authbridge]*", "--coverlet-include", "[AuthBridge.Common]*", "--coverlet-include", "[AuthBridge.Client]*",
         "--coverlet-output-format", "cobertura");
     if (test != 0)
         return test;

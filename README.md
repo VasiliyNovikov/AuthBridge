@@ -1,48 +1,48 @@
 # AuthBridge
 
-Sign in on remote Linux machines with your local Windows browser.
+Sign in on remote Linux or Windows machines with your local Windows browser.
 
 > [!NOTE]
 > This project is 100% vibe-coded: an AI coding agent wrote all of its code and documentation, directed by a human.
 > Review it before you rely on it.
 
 Command-line tools that sign in through a browser — `az login`, Git Credential Manager, the Azure Artifacts
-credential provider, or anything else that uses an OAuth loopback redirect to `http://localhost:PORT` — cannot
-do it on a headless Linux machine you reach over SSH. AuthBridge opens their URLs in your Windows browser,
-where you are already signed in, and relays the redirect back to the Linux machine.
+credential provider, or another tool that uses an OAuth loopback redirect to `http://localhost:PORT` — may
+have no usable browser in an SSH session. AuthBridge opens their URLs in your local Windows browser,
+where you are already signed in, and relays the redirect back to the remote application.
 
 ## How it works
 
 ### Opening the Windows browser
 
-The Windows helper starts an SSH connection to each configured Linux machine. When a Linux CLI runs `authbridge`
-through `BROWSER`, its request travels the other way: from a private Unix socket in `~/.authbridge` on Linux to
-the helper's loopback control port on Windows.
+The Windows helper starts a separate SSH connection to each configured machine. When a remote CLI launches
+`BROWSER`, the client sends its request back through that connection. Linux uses a private Unix socket;
+Windows uses a named pipe for the same user and elevation level.
 
 ```mermaid
 flowchart LR
-    accTitle: Path of a browser request from Linux to Windows
-    subgraph linux["Remote Linux machine"]
+    accTitle: Path of a browser request to the local Windows PC
+    subgraph remote["Remote Linux or Windows machine"]
         app["CLI tool"] -->|sign-in URL| client["authbridge client"]
-        client --> socket["Unix socket"]
+        client --> socket["Unix socket or named pipe"]
     end
     subgraph windows["Windows PC"]
         helper["AuthBridge helper"] -->|opens sign-in URL| browser["Web browser"]
     end
-    socket -->|reverse SSH tunnel| helper
+    socket -->|SSH| helper
 ```
 
-### Returning the sign-in callback to Linux
+### Returning the sign-in callback
 
-The browser's `localhost` is **Windows**, but the CLI is waiting on **Linux**. For a loopback redirect, the helper
-listens on the requested port on Windows *before* opening the browser. The Linux client starts a background relay
+The browser's `localhost` is **your PC**, but the CLI is waiting on **the remote machine**. For a loopback redirect, the helper
+listens on the requested port on your PC *before* opening the browser. The client starts a background relay
 and exits, so the CLI can serve the callback on the same port on its own machine.
 
 ```mermaid
 sequenceDiagram
     accTitle: One OAuth loopback callback across the two machines
-    participant App as Linux CLI
-    participant Relay as Linux relay
+    participant App as Remote CLI
+    participant Relay as Remote relay
     participant Helper as Windows helper
     participant Browser as Windows browser
     participant IdP as Identity provider
@@ -52,7 +52,7 @@ sequenceDiagram
     IdP-->>Browser: After sign-in, return to localhost:PORT
     Browser->>Helper: HTTP callback to Windows localhost:PORT
     Helper-->>Relay: Return the pending callback request
-    Relay->>App: Forward it to Linux localhost:PORT
+    Relay->>App: Forward it to remote localhost:PORT
     App-->>Relay: HTTP response
     Relay->>Helper: Send the response over the tunnel
     Helper-->>Browser: Return the CLI's response
@@ -63,9 +63,11 @@ available, to send the waiting CLI an OAuth error instead of leaving it to time 
 
 ## Install
 
-Requirements: Windows with the OpenSSH client, and key-based SSH access to the Linux machine
-(`ssh -o BatchMode=yes <host> true` must succeed). Linux machines can be x64 or arm64. Client installation uses
-`flock` (util-linux) and GNU coreutils on Linux.
+Requirements: a local Windows PC with the OpenSSH client, and key-based SSH access to the remote x64 or Arm64 machine.
+`authbridge install-remote` detects Linux or Windows and saves the platform for future connections.
+For Linux, `ssh -o BatchMode=yes <host> true` must succeed and installation uses `flock` (util-linux) and GNU coreutils.
+For Windows, install the local helper in step 1 below, then follow [Remote Windows](#remote-windows).
+If you updated from a version that packaged only Linux clients, rerun the installer once to copy the new Windows client files.
 
 ### With an AI agent
 
@@ -130,18 +132,51 @@ Optional integrations, run on the Linux machine, or from Windows as `authbridge 
 | `authbridge --setup-gcm` | Git Credential Manager signs in with the browser instead of a device code. |
 | `authbridge --setup-nuget` | The Azure Artifacts credential provider (`dotnet restore --interactive`) does the same. `~/.local/bin` must be on `PATH`. |
 
+### Remote Windows
+
+Use a Windows SSH server that accepts remote commands without a terminal and preserves binary standard streams.
+The remote PC needs Windows PowerShell 5.1, not WinUI, WSL or a separate .NET installation. On the **local PC**:
+
+```powershell
+authbridge install-remote winbox user@winbox.example.com
+authbridge remote winbox --status
+```
+
+The installer copies `authbridge-client.exe` to
+`%LOCALAPPDATA%\Programs\AuthBridge` on the remote machine. An already elevated SSH session uses
+`%ProgramFiles%\AuthBridge` instead; AuthBridge never requests elevation. Use the same remote account and
+elevation for the helper connection and your terminal. The client is distinct from the local helper `authbridge.exe`.
+
+For ordinary, non-elevated OpenSSH sessions, setup adds an SSH-only block to the current user's Windows PowerShell
+and PowerShell 7 profiles. It sets `BROWSER` to the client and `AZURE_CORE_ENABLE_BROKER_ON_WINDOWS` to `false`
+only when unset or empty. This selects Azure CLI's external browser flow instead of Web Account Manager (WAM).
+Open a **new** SSH PowerShell session and run `az login`. The remote CLI handles the sign-in and keeps its own
+credentials. Apps that require a broker or an embedded browser do not use `BROWSER`.
+
+For an existing session, `-NoProfile`, PowerShell remoting or elevated shells, run `authbridge remote winbox --env`
+on the local PC and run the printed settings in the **remote** PowerShell session. Setting variables in the
+helper's SSH process alone does not affect a separate shell. Desktop sessions and Azure CLI's saved config are unchanged.
+
+**DevTunnelSvc:** use `host-ssh` (not the interactive-only `host-app`). Give `install-remote` your local
+connection arguments, for example `authbridge install-remote winbox -p 2222 app@127.0.0.1`.
+With [per-mapping environment settings](https://github.com/VasiliyNovikov/DevTunnelSvc#host-an-ssh-server-for-remote-commands),
+use the two `--env` options printed by setup when publishing the SSH mapping. Use the absolute **remote** client
+path, not a literal `%LOCALAPPDATA%`. Existing mappings need to be republished to change the variables. Leave
+`--load-profile` off: profile output can corrupt the SSH stream. Elevated mappings require separate local
+approval and a protected client path. Do not put credentials in mapping options.
+
 ## Usage
 
-Run `authbridge --help` on either platform to see its commands and options. The **For AI agents** section shows how
-to check a named tunnel on Windows or hand off a Linux sign-in to the user's browser. From Windows,
-`authbridge remote NAME --help` shows the installed Linux client's help.
+Run `authbridge --help` for helper or Linux client commands. From the local PC,
+`authbridge remote NAME --help` shows the installed client's help. On remote Windows, use
+`authbridge-client.exe` for URLs, `--dry-run`, `--status`, `--env` and `--setup-shell`; the GCM and NuGet wrappers are Linux-only.
 
 | Windows | |
 | --- | --- |
 | `authbridge install` | Install in `%LOCALAPPDATA%\Programs\AuthBridge`, start the helper now and at logon, and add `authbridge` to your `PATH`. |
-| `authbridge install-remote NAME [SSH OPTIONS...] DESTINATION` | Install the client on a Linux machine and keep a tunnel to it. |
-| `authbridge remote NAME ARGS...` | Run the Linux client on that machine, for example `authbridge remote devbox --setup-gcm`. |
-| `authbridge update` | Install the latest release; each Linux machine gets the matching client when its tunnel connects. |
+| `authbridge install-remote NAME [SSH OPTIONS...] DESTINATION` | Detect Linux or Windows, install the matching client and keep a tunnel to it. |
+| `authbridge remote NAME ARGS...` | Run the client on that machine, for example `authbridge remote devbox --status`. |
+| `authbridge update` | Install the latest release; each remote machine gets the matching client when its tunnel connects. |
 | `authbridge start`, `stop`, `status` | Control the background helper; `serve` runs it in the foreground. |
 
 | Linux | |
@@ -170,7 +205,8 @@ updates. Progress and errors from the latest tray update are in `%USERPROFILE%\.
 Run `authbridge update` from a terminal to see progress there.
 Windows 11 may first put it among the hidden icons; drag it to the taskbar to keep it in view.
 
-Logs are in `%USERPROFILE%\.authbridge\host.log` and `~/.authbridge/client.log`. Tunnels are kept in
+Logs are in `%USERPROFILE%\.authbridge\host.log` and `~/.authbridge/client.log` (elevated Windows client:
+`%ProgramFiles%\AuthBridge\.authbridge\client.log`). Tunnels are kept in
 `%USERPROFILE%\.authbridge\config.json`, which also accepts a browser command such as
 `"browserCommand": ["C:\\Program Files\\Mozilla Firefox\\firefox.exe", "{url}"]`. If an edit is invalid, the running
 helper keeps its last valid settings and reports the error in `host.log`; correct the file to apply the change.
@@ -187,7 +223,7 @@ helper keeps its last valid settings and reports the error in `host.log`; correc
 - Windows reserves some port ranges, for example for Hyper-V. If an application picks a reserved port, or one
   already serving another sign-in, its new sign-in fails without interrupting the existing session.
 - For SSH hosts with a `RemoteCommand` in `~/.ssh/config`, add `-o RemoteCommand=none` to `install-remote`.
-- Several Windows machines, for example at home and at the office, can connect to the same Linux machine. Sign-ins
+- Several Windows machines, for example at home and at the office, can connect to the same remote machine. Sign-ins
   open on the one whose keyboard or mouse was used most recently; `authbridge --status` on Linux shows which one that
   is. Keep them on the same version with `authbridge update`.
 - The control API listens on `127.0.0.1` only, and requires a custom header that web pages cannot send.

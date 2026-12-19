@@ -1,24 +1,28 @@
 using System.Net.Sockets;
-using System.Runtime.Versioning;
 using AuthBridge.Common;
 
 namespace AuthBridge.Client;
 
-/// <summary>Finds the Windows helpers that the SSH tunnel sockets in ~/.authbridge lead to, one per connected PC.</summary>
+/// <summary>Finds the helpers advertised by tunnel sockets or named pipes, one per connected PC.</summary>
 internal static class Bridge
 {
+    // Stryker disable once all : the platform directory is initialized only once per test host.
+    public static StateDirectory StateDir { get; } = OperatingSystem.IsLinux() ? Posix.StateDir : WindowsSetup.StateDir;
+
+    public static ControlClient Connect(string endpoint) => OperatingSystem.IsWindows()
+        ? ControlClient.ForPipe(Path.GetFileName(endpoint)) : ControlClient.ForSocket(endpoint);
+
     /// <summary>How much longer the other helpers may take once one has answered: the tunnel of a PC that has gone to
     /// sleep can stay without answers for a while.</summary>
     private static readonly TimeSpan Grace = TimeSpan.FromSeconds(1);
 
-    /// <summary>A helper that answered through a tunnel socket, and when that tunnel connected.</summary>
+    /// <summary>A helper that answered through a tunnel, and when that tunnel connected.</summary>
     public sealed record Connection(ControlClient Client, PingResult Info, DateTime Connected) : IDisposable
     {
         public void Dispose() => Client.Dispose();
     }
 
     /// <summary>The preferred helper among those that <paramref name="match"/> accepts.</summary>
-    [SupportedOSPlatform("linux")]
     public static async Task<Connection?> FindAsync(TimeSpan timeout, Func<PingResult, bool>? match = null) =>
         TakePreferred(await FindAllAsync(timeout), match);
 
@@ -32,9 +36,8 @@ internal static class Bridge
     }
 
     /// <summary>The helpers that answer, the preferred one first; sockets whose SSH session has ended are removed.</summary>
-    [SupportedOSPlatform("linux")]
     public static Task<List<Connection>> FindAllAsync(TimeSpan timeout) =>
-        FindAllAsync(Posix.StateDir.FullName, Environment.GetEnvironmentVariable("AUTHBRIDGE_SOCKET"), timeout);
+        FindAllAsync(StateDir.FullName, Environment.GetEnvironmentVariable("AUTHBRIDGE_SOCKET"), timeout);
 
     internal static async Task<List<Connection>> FindAllAsync(string stateDir, string? socketOverride, TimeSpan timeout)
     {
@@ -46,7 +49,7 @@ internal static class Bridge
         if (!Directory.Exists(stateDir))
             return [];
         using var grace = new CancellationTokenSource();
-        var probes = Directory.EnumerateFiles(stateDir, "bridge-*.sock")
+        var probes = Directory.EnumerateFiles(stateDir, OperatingSystem.IsWindows() ? "bridge-*.pipe" : "bridge-*.sock")
             .Select(path => PingAsync(path, timeout, grace.Token, removeIfStale: true)).ToArray();
         var connections = await WaitForAnswersAsync(probes, () => grace.CancelAfter(Grace));
         return [.. Preferred(connections.OfType<Connection>())];
@@ -82,7 +85,7 @@ internal static class Bridge
 
     private static async Task<Connection?> PingAsync(string path, TimeSpan timeout, CancellationToken cancel, bool removeIfStale)
     {
-        var client = ControlClient.ForSocket(path);
+        var client = Connect(path);
         Connection? connection = null;
         try
         {

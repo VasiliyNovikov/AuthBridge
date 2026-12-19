@@ -5,8 +5,8 @@ using AuthBridge.Common;
 
 namespace AuthBridge.Host;
 
-/// <summary>Keeps a reverse SSH tunnel from a Unix socket in the remote ~/.authbridge to the control port.</summary>
-internal sealed class Tunnel(Target target, int controlPort, Func<string[], Process> startSsh, Func<CancellationToken, Task<string?>> checkClient) : IAsyncDisposable
+/// <summary>Keeps one authenticated SSH connection to a remote socket or pipe.</summary>
+internal sealed class Tunnel(Target target, Helper helper, Func<string[], Process> startSsh, Func<CancellationToken, Task<string?>> checkClient) : IAsyncDisposable
 {
     internal const string ReadyMarker = "authbridge: reverse forward ready";
     private readonly CancellationTokenSource _stopping = new();
@@ -16,7 +16,7 @@ internal sealed class Tunnel(Target target, int controlPort, Func<string[], Proc
 
     public TunnelStatus Status => _status;
 
-    public Tunnel(Target target, int controlPort) : this(target, controlPort, Ssh.Start, cancel => RemoteClient.CheckAsync(target, cancel)) { }
+    public Tunnel(Target target, Helper helper) : this(target, helper, Ssh.Start, cancel => RemoteClient.CheckAsync(target, cancel)) { }
 
     public Task RunAsync() => _lifetime ??= RunLoopAsync();
 
@@ -63,19 +63,14 @@ internal sealed class Tunnel(Target target, int controlPort, Func<string[], Proc
         var delay = TimeSpan.FromSeconds(2);
         while (!_stopping.IsCancellationRequested)
         {
-            var socket = $"{target.RemoteDir}/bridge-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6))}.sock";
-            var path = PosixShell.Quote(socket);
-            var arguments = Ssh.Arguments(target.Ssh, $"test -S {path} || exit 1; echo '{ReadyMarker}'; cat >/dev/null; rm -f {path}",
-                "-o", "ExitOnForwardFailure=yes",
-                "-R", $"{socket}:127.0.0.1:{controlPort}");
             var uptime = Stopwatch.StartNew();
             string errors;
             SetStatus(TunnelStatus.Connecting);
             try
             {
-                errors = await ConnectOnceAsync(arguments, socket);
+                errors = await ConnectOnceAsync();
             }
-            catch (Exception e) when (e is Win32Exception or IOException)
+            catch (Exception e) when (Cli.IsCommandError(e) || e is TimeoutException)
             {
                 errors = e.Message;
             }
@@ -83,7 +78,7 @@ internal sealed class Tunnel(Target target, int controlPort, Func<string[], Proc
                 break;
 
             SetStatus(TunnelStatus.Disconnected, errors.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? "ssh exited");
-            if (errors.Contains("forwarding failed", StringComparison.OrdinalIgnoreCase))
+            if (!target.Windows && errors.Contains("forwarding failed", StringComparison.OrdinalIgnoreCase))
                 await PrepareRemoteDirectoryAsync();
             delay = NextRetryDelay(delay, uptime.Elapsed);
             try
@@ -101,33 +96,66 @@ internal sealed class Tunnel(Target target, int controlPort, Func<string[], Proc
     internal static TimeSpan NextRetryDelay(TimeSpan previous, TimeSpan uptime) =>
         uptime > TimeSpan.FromMinutes(1) ? TimeSpan.FromSeconds(2) : TimeSpan.FromSeconds(Math.Min(previous.TotalSeconds * 2, 60));
 
-    private async Task<string> ConnectOnceAsync(string[] arguments, string socket)
+    private string[] Arguments(Guid id, out string socket)
     {
-        using var ssh = startSsh(arguments);
+        if (target.Windows)
+        {
+            socket = StdioChannel.PipeName(id);
+            return Ssh.WindowsArguments(target.Ssh, WindowsRemote.Run(StdioChannel.Command, id.ToString("D")));
+        }
+        socket = $"{target.RemoteDir}/bridge-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6))}.sock";
+        var path = PosixShell.Quote(socket);
+        return Ssh.Arguments(target.Ssh, $"test -S {path} || exit 1; echo '{ReadyMarker}'; cat >/dev/null; rm -f {path}",
+            "-o", "ExitOnForwardFailure=yes", "-R", $"{socket}:127.0.0.1:{helper.Port}");
+    }
+
+    private async Task<string> ConnectOnceAsync()
+    {
+        var id = Guid.NewGuid();
+        using var ssh = startSsh(Arguments(id, out var socket));
         // Register on this specific process, including when shutdown raced with Process.Start.
         using var stop = _stopping.Token.Register(() => StopSsh(ssh));
         var stderr = ssh.StandardError.ReadToEndAsync();
         using var connected = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
         var check = Task.CompletedTask;
+        void Ready()
+        {
+            connected.Token.ThrowIfCancellationRequested();
+            SetStatus(TunnelStatus.Connected, socket: socket);
+            check = UpdateClientAsync(connected.Token);
+        }
         try
         {
-            while (await ssh.StandardOutput.ReadLineAsync() is { } line)
-            {
-                if (line != ReadyMarker || _stopping.IsCancellationRequested)
-                    continue;
-                SetStatus(TunnelStatus.Connected, socket: socket);
-                check = UpdateClientAsync(connected.Token);
-                await ssh.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
-                break;
-            }
+            if (target.Windows)
+                await StdioTunnel.ConnectAsync(ssh, id, helper, Ready, connected.Token);
+            else
+                await WaitForSocketAsync(ssh, Ready);
             await ssh.WaitForExitAsync();
+        }
+        catch (EndOfStreamException)
+        {
+            // SSH closed before sending a complete frame. Prefer the SSH diagnostic below.
         }
         finally
         {
+            if (!ssh.HasExited && !_stopping.IsCancellationRequested)
+                StopSsh(ssh);
             await connected.CancelAsync();
             await check;
         }
         return await stderr;
+    }
+
+    private static async Task WaitForSocketAsync(Process ssh, Action ready)
+    {
+        while (await ssh.StandardOutput.ReadLineAsync() is { } line)
+        {
+            if (line != ReadyMarker)
+                continue;
+            ready();
+            await ssh.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+            return;
+        }
     }
 
     private async Task PrepareRemoteDirectoryAsync()
@@ -180,7 +208,7 @@ internal sealed class Tunnel(Target target, int controlPort, Func<string[], Proc
 }
 
 /// <summary>Runs one tunnel per configured target; a tunnel restarts when its settings change.</summary>
-internal sealed class TunnelSet(int controlPort) : IAsyncDisposable
+internal sealed class TunnelSet : IAsyncDisposable
 {
     private readonly Dictionary<string, Tunnel> _tunnels = [];
 
@@ -190,31 +218,36 @@ internal sealed class TunnelSet(int controlPort) : IAsyncDisposable
             return [.. _tunnels.Values.Select(tunnel => tunnel.Status)];
     }
 
-    public async Task UpdateAsync(IEnumerable<Target> targets)
+    public async Task UpdateAsync(IEnumerable<Target> targets, Helper helper)
     {
         var wanted = targets.DistinctBy(Key).ToDictionary(Key);
-        var removed = new List<Tunnel>();
-        lock (_tunnels)
-        {
-            foreach (var key in _tunnels.Keys.Except(wanted.Keys).ToList())
-            {
-                _tunnels.Remove(key, out var tunnel);
-                removed.Add(tunnel!);
-            }
-        }
-        await Task.WhenAll(removed.Select(tunnel => tunnel.DisposeAsync().AsTask()));
+        await RemoveExceptAsync(wanted.Keys);
         lock (_tunnels)
         {
             foreach (var (key, target) in wanted.Where(entry => !_tunnels.ContainsKey(entry.Key)))
             {
-                var tunnel = new Tunnel(target, controlPort);
+                var tunnel = new Tunnel(target, helper);
                 _tunnels.Add(key, tunnel);
                 _ = tunnel.RunAsync();
             }
         }
     }
 
-    public ValueTask DisposeAsync() => new(UpdateAsync([]));
+    private async Task RemoveExceptAsync(IEnumerable<string> keep)
+    {
+        var removed = new List<Tunnel>();
+        lock (_tunnels)
+        {
+            foreach (var key in _tunnels.Keys.Except(keep).ToList())
+            {
+                _tunnels.Remove(key, out var tunnel);
+                removed.Add(tunnel!);
+            }
+        }
+        await Task.WhenAll(removed.Select(tunnel => tunnel.DisposeAsync().AsTask()));
+    }
 
-    private static string Key(Target target) => string.Join('\n', [target.Name, target.RemoteDir, .. target.Ssh]);
+    public ValueTask DisposeAsync() => new(RemoveExceptAsync([]));
+
+    private static string Key(Target target) => string.Join('\n', [target.Name, target.RemoteDir, target.Windows.ToString(), .. target.Ssh]);
 }

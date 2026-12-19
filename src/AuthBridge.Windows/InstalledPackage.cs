@@ -10,16 +10,17 @@ internal sealed class InstalledPackage(string location)
     private const string ConsoleName = "authbridge.exe", WindowlessName = "authbridgew.exe";
 
     /// <summary>The files of a Windows package, as release.cs creates it.</summary>
-    private static readonly string[] PackageFiles = [ConsoleName, WindowlessName, LinuxClientName("x64"), LinuxClientName("arm64"), "README.md", "LICENSE"];
+    private static readonly string[] PackageFiles = [ConsoleName, WindowlessName, "README.md", "LICENSE",
+        ClientName("x64", false), ClientName("arm64", false), ClientName("x64", true), ClientName("arm64", true)];
 
-    /// <summary>The file name of the Linux client for an architecture, x64 or arm64, which install-remote and tunnels upload.</summary>
-    public static string LinuxClientName(string architecture) => $"authbridge-linux-{architecture}";
+    public static string ClientName(string architecture, bool windows) =>
+        windows ? $"authbridge-client-win-{architecture}.exe" : $"authbridge-linux-{architecture}";
 
     public static InstalledPackage CurrentUser { get; } =
         new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "AuthBridge"));
 
     // A single-file WinUI app extracts its runtime and XAML to AppContext.BaseDirectory.
-    // The other executable and the Linux clients stay next to the original apphost.
+    // The other executable and the remote clients stay next to the original apphost.
     public static InstalledPackage Running { get; } = LocateRunningPackage();
 
     private static InstalledPackage LocateRunningPackage()

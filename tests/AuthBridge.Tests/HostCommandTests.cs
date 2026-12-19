@@ -40,6 +40,7 @@ public sealed class HostCommandTests
         Assert.AreEqual(0, await Cli.InvokeAsync(cli, []));
         Assert.AreEqual(1, await Cli.InvokeAsync(cli, ["update", "unexpected"]));
         Assert.AreEqual(1, await Cli.InvokeAsync(cli, ["install-remote", "dev"]));
+        Assert.AreEqual(1, await Cli.InvokeAsync(cli, ["install-remote", "--windows", "dev", "host"]));
         Assert.AreEqual(1, await Cli.InvokeAsync(cli, ["nonexistent"]));
         Assert.AreEqual(1, await Cli.InvokeAsync(cli, ["--version", "update"]));
         Assert.AreEqual(0, await Cli.InvokeAsync(cli, ["update"]));

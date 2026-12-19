@@ -6,7 +6,7 @@ public static class Log
     /// <summary>The Windows helper's log.</summary>
     public const string HostFile = "host.log";
 
-    /// <summary>The Linux client's log, which its browser command and its workers share.</summary>
+    /// <summary>The client's log, which its browser command and its workers share.</summary>
     public const string ClientFile = "client.log";
 
     private const long MaxBytes = 1 << 20;

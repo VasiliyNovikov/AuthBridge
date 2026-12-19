@@ -4,15 +4,25 @@ using AuthBridge.Common;
 
 namespace AuthBridge.Client;
 
-[SupportedOSPlatform("linux")]
 internal static class ClientCommands
 {
     /// <summary>How long the client waits for a Windows helper to answer.</summary>
     private static readonly TimeSpan HelperTimeout = TimeSpan.FromSeconds(5);
 
-    public static ClientCommandLine CreateCommand() => new(new ClientHandlers(OpenAllAsync, Wrappers.GcmAsync, Wrappers.NuGetPluginAsync,
-        RelayAsync, CancelAsync),
-        Cli.Command("--status", "Show the connections to Windows helpers.", StatusAsync),
+    public static ClientCommandLine CreateCommand()
+    {
+        var status = Cli.Command("--status", "Show the connections to Windows helpers.", StatusAsync);
+        if (OperatingSystem.IsLinux())
+            return LinuxCommands(status);
+        return new(new ClientHandlers(OpenAllAsync, null, null, RelayAsync, CancelAsync), status,
+            Cli.Command("--env", "Print PowerShell settings for this session.", WindowsSetup.Env),
+            Cli.Command("--setup-shell", "Configure new SSH PowerShell sessions.", WindowsSetup.Shell),
+            PipeBridge.Command());
+    }
+
+    [SupportedOSPlatform("linux")]
+    private static ClientCommandLine LinuxCommands(System.CommandLine.Command status) => new(
+        new ClientHandlers(OpenAllAsync, Wrappers.GcmAsync, Wrappers.NuGetPluginAsync, RelayAsync, CancelAsync), status,
         Cli.Command("--env", "Print the command that sets BROWSER in this shell.", Setup.Env),
         Cli.Command("--setup-shell", "Set BROWSER in new shells.", Setup.Shell),
         Cli.Command("--setup-gcm", "Set up Git Credential Manager.", Setup.GcmAsync),
@@ -37,7 +47,7 @@ internal static class ClientCommands
 
     private static async Task<int> OpenAllAsync(string[] urls, bool dryRun)
     {
-        Log.Init(Posix.StateDir, Log.ClientFile);
+        Log.Init(Bridge.StateDir, Log.ClientFile);
         var browser = new BrowserClient(StartWorker, Console.Error);
         var result = 0;
         foreach (var url in urls)
@@ -49,7 +59,8 @@ internal static class ClientCommands
     {
         if (!OpenRequest.CanOpen(url))
             return Cli.Fail($"authbridge: only http and https URLs can be opened in the Windows browser: {url}");
-        Log.Info($"open {OAuth.Redact(url)} {OAuth.Describe(url)} requested by {Posix.ParentChain()}");
+        var caller = OperatingSystem.IsLinux() ? $" requested by {Posix.ParentChain()}" : "";
+        Log.Info($"open {OAuth.Redact(url)} {OAuth.Describe(url)}{caller}");
         var request = new OpenRequest(url, OAuth.LoopbackPort(url), dryRun, Environment.MachineName);
         using var bridge = await Bridge.FindAsync(HelperTimeout);
         return await browser.OpenAsync(request, bridge);
@@ -58,14 +69,17 @@ internal static class ClientCommands
     /// <summary>Runs a command in the background: the caller waits for its browser command before it serves the redirect.</summary>
     private static void StartWorker(string[] args)
     {
-        using var process = Process.Start(Processes.StartInfo(Environment.ProcessPath!, args))!;
+        var start = Processes.StartInfo(Environment.ProcessPath!, args);
+        if (OperatingSystem.IsWindows())
+            start.InheritedHandles = [];
+        using var process = Process.Start(start) ?? throw new IOException("could not start the relay worker");
         process.StandardInput.Close();
     }
 
     private static async Task<int> RelayAsync(string socket, string session, int port, string? owner)
     {
         DetachWorker();
-        using var bridge = ControlClient.ForSocket(socket);
+        using var bridge = Bridge.Connect(socket);
         owner ??= await ReadOwnerAsync(bridge); // Workers launched by an older client have no owner argument.
         await Relay.RunAsync(bridge, session, port, CancellationToken.None, async () => owner is null ? null :
             (await Bridge.FindAsync(HelperTimeout, info => BrowserClient.OwnerKey(info) == owner))?.Client);
@@ -96,7 +110,8 @@ internal static class ClientCommands
     /// <summary>A worker leaves the caller's session, so that signals for its terminal do not stop it.</summary>
     private static void DetachWorker()
     {
-        Posix.Detach();
-        Log.Init(Posix.StateDir, Log.ClientFile);
+        if (OperatingSystem.IsLinux())
+            Posix.Detach();
+        Log.Init(Bridge.StateDir, Log.ClientFile);
     }
 }

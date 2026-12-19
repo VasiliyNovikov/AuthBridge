@@ -16,7 +16,7 @@
         <StackPanel Grid.Column="1" Spacing="8">
             <TextBlock Text="AuthBridge" Style="{ThemeResource TitleTextBlockStyle}" />
             <TextBlock x:Name="VersionText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <TextBlock Text="Sign in on remote Linux machines with your Windows browser." TextWrapping="Wrap" />
+            <TextBlock Text="Sign in on remote Linux or Windows machines with your local browser." TextWrapping="Wrap" />
         </StackPanel>
         <Button x:Name="CloseButton" Grid.Row="1" Grid.ColumnSpan="2" HorizontalAlignment="Right"
                 Content="Close" Click="CloseWindow" />
